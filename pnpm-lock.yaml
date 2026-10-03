@@ -50,6 +50,9 @@ importers:
       '@super-mcp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@super-mcp/google-ads':
+        specifier: workspace:*
+        version: link:../../packages/google-ads
       '@super-mcp/registry':
         specifier: workspace:*
         version: link:../../packages/registry
@@ -128,6 +131,9 @@ importers:
 
   packages/database:
     dependencies:
+      '@super-mcp/connections':
+        specifier: workspace:*
+        version: link:../connections
       '@super-mcp/core':
         specifier: workspace:*
         version: link:../core
@@ -144,6 +150,27 @@ importers:
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
+
+  packages/google-ads:
+    dependencies:
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/connections':
+        specifier: workspace:*
+        version: link:../connections
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@super-mcp/security':
+        specifier: workspace:*
+        version: link:../security
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
 
   packages/registry:
     dependencies:

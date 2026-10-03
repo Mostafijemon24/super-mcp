@@ -137,6 +137,10 @@ export const Errors = {
     new AppError("PROTOCOL_VERSION_UNSUPPORTED", message, { details }),
   unauthorized: (message = "Not authorized", options?: AppErrorOptions) =>
     new AppError("UNAUTHORIZED", message, options),
+  forbidden: (message = "Forbidden", options?: AppErrorOptions) =>
+    new AppError("FORBIDDEN", message, options),
+  rateLimited: (message = "Rate limited", options?: AppErrorOptions) =>
+    new AppError("RATE_LIMITED", message, options),
   notFound: (message = "Not found", options?: AppErrorOptions) =>
     new AppError("NOT_FOUND", message, options),
   validation: (message: string, details?: Record<string, unknown>) =>

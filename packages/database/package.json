@@ -21,6 +21,7 @@
     "seed": "node --import tsx src/cli/seed.ts"
   },
   "dependencies": {
+    "@super-mcp/connections": "workspace:*",
     "@super-mcp/core": "workspace:*",
     "@super-mcp/security": "workspace:*",
     "pg": "^8.13.1"

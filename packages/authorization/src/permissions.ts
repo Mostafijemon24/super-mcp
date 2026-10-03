@@ -28,6 +28,20 @@ export const PERMISSIONS = [
   "wordpress.diagnose",
   "wordpress.repair",
   "wordpress.connect",
+  // Google Ads vertical (Phase 9, §35). Read permissions are non-mutating;
+  // `*.write` gate state-changing mutations; `campaign.plan` gates (read-only)
+  // planning; `connect` gates OAuth connection provisioning. There is NO single
+  // `googleads.admin` — least privilege by resource + verb.
+  "googleads.account.read",
+  "googleads.campaign.read",
+  "googleads.adgroup.read",
+  "googleads.keyword.read",
+  "googleads.budget.read",
+  "googleads.reporting.read",
+  "googleads.campaign.plan",
+  "googleads.campaign.write",
+  "googleads.budget.write",
+  "googleads.connect",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -53,6 +67,22 @@ const READ_ONLY: readonly Permission[] = [
   "task.read",
   "audit.read",
   "wordpress.read",
+  "googleads.account.read",
+  "googleads.campaign.read",
+  "googleads.adgroup.read",
+  "googleads.keyword.read",
+  "googleads.budget.read",
+  "googleads.reporting.read",
+];
+
+/** All Google Ads read permissions (reused across several roles). */
+const GOOGLEADS_READS: readonly Permission[] = [
+  "googleads.account.read",
+  "googleads.campaign.read",
+  "googleads.adgroup.read",
+  "googleads.keyword.read",
+  "googleads.budget.read",
+  "googleads.reporting.read",
 ];
 
 /** Explicit, auditable role → permission matrix. No scattered role checks (§16). */
@@ -76,6 +106,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "wordpress.diagnose",
     "wordpress.repair",
     "wordpress.connect",
+    ...GOOGLEADS_READS,
+    "googleads.campaign.plan",
+    "googleads.campaign.write",
+    "googleads.budget.write",
+    "googleads.connect",
   ],
   OPERATOR: [
     "organization.read",
@@ -87,6 +122,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "task.execute",
     "wordpress.read",
     "wordpress.diagnose",
+    ...GOOGLEADS_READS,
+    "googleads.campaign.plan",
   ],
   DEVELOPER: [
     "organization.read",
@@ -100,6 +137,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "task.execute",
     "wordpress.read",
     "wordpress.diagnose",
+    ...GOOGLEADS_READS,
   ],
   VIEWER: READ_ONLY,
 };

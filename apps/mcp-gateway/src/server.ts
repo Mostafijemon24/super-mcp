@@ -1,9 +1,11 @@
 import { Logger } from "@super-mcp/core";
 import { redact } from "@super-mcp/security";
-import { createApp } from "./app.js";
+import { createApp, type AppDeps } from "./app.js";
 import { loadGatewayConfig } from "./config.js";
 import { createSystemRegistry } from "./mcp-server.js";
 import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
+import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
+import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
 
 const config = loadGatewayConfig();
 const logger = new Logger({
@@ -12,22 +14,52 @@ const logger = new Logger({
   redact,
 });
 
-// Compose the WordPress vertical when a database + master key are configured.
-const app = isWordPressConfigured()
-  ? (() => {
-      const wp = buildWordPressGateway(createSystemRegistry(config));
-      logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-      return createApp({
-        config,
-        logger,
-        registry: wp.registry,
-        providers: wp.providers,
-        executor: wp.executor,
-        resolvePrincipal: wp.resolvePrincipal,
-        wordpress: { service: wp.service },
-      });
-    })()
-  : createApp({ config, logger });
+const registry = createSystemRegistry(config);
+const appDeps: AppDeps = { config, logger };
+
+// Compose the verticals onto ONE shared registry + providers + executor.
+let base: BaseGateway | undefined;
+const wpConfigured = isWordPressConfigured();
+const gaConfigured = isGoogleAdsConfigured();
+
+if (wpConfigured) {
+  const wp = buildWordPressGateway(registry);
+  base = wp;
+  Object.assign(appDeps, {
+    registry: wp.registry,
+    providers: wp.providers,
+    executor: wp.executor,
+    resolvePrincipal: wp.resolvePrincipal,
+    wordpress: { service: wp.service },
+  });
+  logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
+} else if (gaConfigured) {
+  base = buildBaseGateway(registry);
+  Object.assign(appDeps, {
+    registry: base.registry,
+    providers: base.providers,
+    executor: base.executor,
+    resolvePrincipal: base.resolvePrincipal,
+  });
+}
+
+if (gaConfigured && base) {
+  const ga = buildGoogleAdsVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, {
+    googleAds: {
+      service: ga.service,
+      connections: ga.connections,
+      resolvePrincipal: base.resolvePrincipal,
+    },
+  });
+  logger.info("Google Ads vertical enabled (OAuth provider + tools + connection endpoints)");
+} else {
+  logger.warn(
+    "LIVE GOOGLE ADS CREDENTIALS NOT CONFIGURED — Google Ads vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_OAUTH_CLIENT_ID to enable.",
+  );
+}
+
+const app = createApp(appDeps);
 
 app.listen(config.port, () => {
   logger.info("Super MCP gateway listening", {

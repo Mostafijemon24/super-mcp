@@ -8,6 +8,9 @@ import { Logger, toAppError } from "@super-mcp/core";
 import { redact } from "@super-mcp/security";
 import { ProviderRegistry, ToolExecutor, type ToolRegistry } from "@super-mcp/registry";
 import type { WordPressService } from "@super-mcp/wordpress";
+import type { ConnectionManager } from "@super-mcp/connections";
+import type { GoogleAdsService } from "@super-mcp/google-ads";
+import type { Principal } from "@super-mcp/authorization";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
 import { createAuthMiddleware, type AuthedRequest } from "./auth-middleware.js";
 import { buildMcpServer, createSystemRegistry } from "./mcp-server.js";
@@ -23,6 +26,12 @@ export interface AppDeps {
   readonly resolvePrincipal?: PrincipalResolver;
   /** When set, mounts the connector pairing + heartbeat endpoints (§8). */
   readonly wordpress?: { readonly service: WordPressService };
+  /** When set, mounts the Google Ads OAuth connection endpoints (Phase 9). */
+  readonly googleAds?: {
+    readonly service: GoogleAdsService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
   /** Edge rate limiters for connector endpoints (defaults applied when omitted). */
   readonly connectorRateLimit?: ConnectorRateLimit;
 }
@@ -186,6 +195,102 @@ export function createApp(deps: AppDeps = {}): Express {
 
   // ── MCP endpoint (Streamable HTTP, §48) ────────────────────────────────────
   const authMiddleware = createAuthMiddleware(config);
+
+  // ── Google Ads OAuth connection endpoints (Phase 9, §4) ────────────────────
+  // Minimal connect/list/select/disconnect surface (§53 — no UI overbuild). The
+  // OAuth callback is validated by the single-use `state`; all other endpoints
+  // require an authenticated principal. Tokens/codes are never logged.
+  if (deps.googleAds) {
+    const ga = deps.googleAds;
+
+    const authedPrincipal = async (
+      req: AuthedRequest,
+      res: Response,
+    ): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await ga.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+
+    app.post("/connections/google-ads/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await authedPrincipal(req, res);
+      if (!principal) return;
+      try {
+        const result = await ga.connections.beginConnection({
+          providerId: "google-ads",
+          organizationId: principal.organizationId,
+          userId: principal.userId,
+        });
+        res.json(result);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/google-ads/callback", async (req: Request, res: Response) => {
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      if (!code || !state) {
+        res.status(400).json({ code: "VALIDATION", message: "missing code or state" });
+        return;
+      }
+      try {
+        const connection = await ga.connections.completeConnection({ state, code });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/google-ads", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await authedPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await ga.service.listConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/google-ads/:id/select", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await authedPrincipal(req, res);
+      if (!principal) return;
+      const body = (req.body ?? {}) as { customerId?: unknown };
+      if (typeof body.customerId !== "string") {
+        res.status(400).json({ code: "VALIDATION", message: "customerId required" });
+        return;
+      }
+      try {
+        res.json(await ga.service.selectCustomer(principal, String(req.params.id), body.customerId));
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/google-ads/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await authedPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await ga.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
 
   app.post("/mcp", authMiddleware, async (req: AuthedRequest, res: Response) => {
     if (!req.claims) {

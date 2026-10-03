@@ -5,4 +5,5 @@ export * from "./repositories.js";
 export * from "./bootstrap.js";
 export * from "./vault-store.js";
 export * from "./wordpress.js";
+export * from "./oauth-connections.js";
 export * from "./paths.js";

@@ -158,6 +158,26 @@ export class ConnectionManager {
     return this.deps.connections.get(id, organizationId);
   }
 
+  /**
+   * Persist provider-specific account context (e.g. the Google Ads MCC/customer
+   * hierarchy and selected customer) onto the connection's `account`. The
+   * organization is derived from the verified connection, never from caller input.
+   */
+  async updateAccount(
+    id: string,
+    organizationId: string,
+    account: Connection["account"],
+  ): Promise<Connection> {
+    const connection = await this.requireConnection(id, organizationId);
+    const updated: Connection = {
+      ...connection,
+      ...(account ? { account } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.deps.connections.update(updated);
+    return updated;
+  }
+
   /** §33 — perform a REAL authorized operation to verify the connection. */
   async testConnection(id: string, organizationId: string): Promise<Connection> {
     const connection = await this.requireConnection(id, organizationId);
