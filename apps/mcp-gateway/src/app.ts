@@ -12,6 +12,7 @@ import { loadGatewayConfig, type GatewayConfig } from "./config.js";
 import { createAuthMiddleware, type AuthedRequest } from "./auth-middleware.js";
 import { buildMcpServer, createSystemRegistry } from "./mcp-server.js";
 import { defaultPrincipalResolver, type PrincipalResolver } from "./principal.js";
+import { defaultConnectorRateLimit, type ConnectorRateLimit } from "./rate-limit.js";
 
 export interface AppDeps {
   readonly config?: GatewayConfig;
@@ -22,6 +23,8 @@ export interface AppDeps {
   readonly resolvePrincipal?: PrincipalResolver;
   /** When set, mounts the connector pairing + heartbeat endpoints (§8). */
   readonly wordpress?: { readonly service: WordPressService };
+  /** Edge rate limiters for connector endpoints (defaults applied when omitted). */
+  readonly connectorRateLimit?: ConnectorRateLimit;
 }
 
 /** Request augmented with the exact raw body bytes (needed for HMAC verification). */
@@ -38,6 +41,9 @@ export function createApp(deps: AppDeps = {}): Express {
   const executor = deps.executor ?? new ToolExecutor({ registry, providers });
   const resolvePrincipal = deps.resolvePrincipal ?? defaultPrincipalResolver;
   const app = express();
+  // Honor X-Forwarded-For only when explicitly behind a trusted proxy, so client
+  // IPs used for rate limiting cannot be trivially spoofed otherwise.
+  if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY);
   app.use(
     express.json({
       limit: "4mb",
@@ -101,8 +107,27 @@ export function createApp(deps: AppDeps = {}): Express {
   // user session). Tokens and secrets are never logged.
   if (deps.wordpress) {
     const wp = deps.wordpress.service;
+    const rl = deps.connectorRateLimit ?? defaultConnectorRateLimit();
+
+    const rateLimited = (res: Response, retryAfterSeconds: number, message: string): void => {
+      res
+        .status(429)
+        .set("Retry-After", String(retryAfterSeconds))
+        .json({ code: "RATE_LIMITED", message, retryAfterSeconds });
+    };
 
     app.post("/connector/v1/pair", async (req: Request, res: Response) => {
+      const ip = req.ip ?? "unknown";
+      const blocked = rl.pairingFailures.blockedFor(ip);
+      if (blocked > 0) {
+        rateLimited(res, blocked, "Too many failed pairing attempts; try again later");
+        return;
+      }
+      const decision = rl.pairing.take(ip);
+      if (!decision.allowed) {
+        rateLimited(res, decision.retryAfterSeconds, "Pairing rate limit exceeded");
+        return;
+      }
       try {
         const body = (req.body ?? {}) as { token?: unknown; site?: Record<string, unknown> };
         const site = (body.site ?? {}) as { connectorVersion?: string } & Record<string, unknown>;
@@ -113,10 +138,15 @@ export function createApp(deps: AppDeps = {}): Express {
             ...(typeof site.wpVersion === "string" ? { wpVersion: site.wpVersion } : {}),
             ...(typeof site.phpVersion === "string" ? { phpVersion: site.phpVersion } : {}),
             ...(typeof site.siteIdentity === "string" ? { siteIdentity: site.siteIdentity } : {}),
+            ...(Array.isArray(site.capabilities)
+              ? { capabilities: site.capabilities.filter((c): c is string => typeof c === "string") }
+              : {}),
           },
         });
+        rl.pairingFailures.reset(ip); // successful pairing clears the failure counter
         res.json(result);
       } catch (e) {
+        rl.pairingFailures.record(ip); // count auth/validation failures toward throttle
         const err = toAppError(e);
         res.status(err.status).json(err.toJSON());
       }
@@ -127,6 +157,11 @@ export function createApp(deps: AppDeps = {}): Express {
         const headers = req.headers as Record<string, string | string[] | undefined>;
         const connectionId =
           (req.get("x-smcp-connection") ?? req.get("x-smcp-connection-id") ?? "").trim();
+        const decision = rl.heartbeat.take(connectionId || (req.ip ?? "unknown"));
+        if (!decision.allowed) {
+          rateLimited(res, decision.retryAfterSeconds, "Heartbeat rate limit exceeded");
+          return;
+        }
         if (!connectionId) {
           res.status(401).json({ code: "UNAUTHORIZED", message: "missing connection id" });
           return;

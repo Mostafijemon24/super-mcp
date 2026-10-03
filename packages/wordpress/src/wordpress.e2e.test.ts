@@ -269,15 +269,25 @@ function buildHarness(): Harness {
   };
 }
 
-async function pairSite(h: Harness, principal: Principal, websiteId: string, repairsEffective = true): Promise<string> {
+async function pairSite(
+  h: Harness,
+  principal: Principal,
+  websiteId: string,
+  repairsEffective = true,
+  capabilities?: readonly string[],
+): Promise<string> {
   const begin = await h.service.beginPairing(principal, { websiteId });
-  const done = await h.service.completePairing({ token: begin.token, site: { connectorVersion: "1.0.0" } });
+  const done = await h.service.completePairing({
+    token: begin.token,
+    site: { connectorVersion: "1.0.0", ...(capabilities ? { capabilities } : {}) },
+  });
   h.setConnector(
     new ReferenceConnector({
       secret: done.secret,
       connectionId: done.connectionId,
       siteUrl: SITE_URL,
       repairsEffective,
+      ...(capabilities ? { capabilities } : {}),
     }),
   );
   return done.connectionId;
@@ -416,6 +426,21 @@ describe("WordPress vertical slice (e2e)", () => {
   it("requires explicit selection — no silent website guessing", async () => {
     const principal = h.principal(ORG_A);
     await expect(h.service.resolveConnection(principal, {})).rejects.toMatchObject({ code: "REQUIRES_INPUT" });
+  });
+
+  it("refuses a repair the connector did not advertise (capability negotiation)", async () => {
+    const principal = h.principal(ORG_A);
+    const site = h.websites.seed(ORG_A, SITE_URL);
+    // Paired read-only: no repair.apply capability.
+    const connectionId = await pairSite(h, principal, site.id, true, ["site.info", "health.check"]);
+
+    await expect(
+      h.executor.execute(
+        "wordpress.repair.apply",
+        { connectionId, action: "flush_rewrite_rules", checkId: "permalinks" },
+        ctx(principal, true),
+      ),
+    ).rejects.toMatchObject({ code: "CAPABILITY_NOT_SUPPORTED" });
   });
 
   it("surfaces CONNECTION_REQUIRED when pairing is incomplete", async () => {

@@ -13,6 +13,43 @@ export const PROTOCOL_VERSION = "1" as const;
 /** Lowest protocol version this gateway still accepts from a connector. */
 export const MIN_SUPPORTED_VERSION = "1" as const;
 
+/**
+ * The complete set of protocol versions this gateway understands. Version
+ * compatibility is resolved deterministically against this set (see version.ts):
+ *  - advertised version in the set  → OK
+ *  - advertised major < min(set)    → CONNECTOR_UPGRADE_REQUIRED (connector too old)
+ *  - otherwise (incl. major > max)  → PROTOCOL_VERSION_UNSUPPORTED (gateway can't speak it)
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = ["1"] as const;
+
+/**
+ * Canonical capability identifiers a connector may advertise at pairing / in
+ * site.info. Capabilities are negotiated, not assumed: a tool that needs a
+ * capability the connection did not advertise fails with CAPABILITY_NOT_SUPPORTED.
+ */
+export const CONNECTOR_CAPABILITIES = {
+  SITE_INFO: "site.info",
+  HEALTH_CHECK: "health.check",
+  REPAIR_APPLY: "repair.apply",
+  HEARTBEAT: "heartbeat",
+} as const;
+export type ConnectorCapability = (typeof CONNECTOR_CAPABILITIES)[keyof typeof CONNECTOR_CAPABILITIES];
+
+/**
+ * Frozen protocol-level error codes (contract §). These are the ONLY codes a
+ * connector may return in an error envelope; the client maps them to typed
+ * AppErrors. Adding a code is a protocol change.
+ */
+export const CONNECTOR_ERROR_CODES = [
+  "INVALID",
+  "NOT_SUPPORTED",
+  "UNAUTHORIZED",
+  "UPGRADE_REQUIRED",
+  "RATE_LIMITED",
+  "INTERNAL",
+] as const;
+export type ConnectorErrorCode = (typeof CONNECTOR_ERROR_CODES)[number];
+
 /** Default allowed clock skew for signed messages (seconds). */
 export const DEFAULT_MAX_SKEW_SECONDS = 300;
 

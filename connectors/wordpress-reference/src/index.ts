@@ -82,7 +82,11 @@ export interface ReferenceConnectorOptions {
    *  the server's independent verification catching a lying connector). */
   repairsEffective?: boolean;
   nonceStore?: NonceStore;
+  /** Override advertised capabilities (defaults to the full set). */
+  capabilities?: readonly string[];
 }
+
+const DEFAULT_CAPABILITIES = ["site.info", "health.check", "repair.apply", "heartbeat"] as const;
 
 export class ReferenceConnector {
   readonly state: SiteState;
@@ -96,6 +100,7 @@ export class ReferenceConnector {
     this.connectionId = options.connectionId;
     this.repairsEffective = options.repairsEffective ?? true;
     this.nonceStore = options.nonceStore ?? new InMemoryNonceStore();
+    this.capabilities = options.capabilities ?? DEFAULT_CAPABILITIES;
     this.state = { ...defaultState(options.siteUrl ?? "https://ref.example.com"), ...options.state };
   }
 
@@ -154,6 +159,9 @@ export class ReferenceConnector {
     }
   }
 
+  /** Capabilities this connector advertises (negotiated at pairing / in site.info). */
+  readonly capabilities: readonly string[];
+
   private siteInfo(): unknown {
     return {
       siteUrl: this.state.siteUrl,
@@ -163,6 +171,7 @@ export class ReferenceConnector {
       siteIdentity: this.state.siteIdentity,
       isMultisite: this.state.isMultisite,
       activeTheme: this.state.activeTheme,
+      capabilities: this.capabilities,
       activePlugins: Object.entries(this.state.plugins)
         .filter(([, p]) => p.active)
         .map(([name]) => name),

@@ -56,20 +56,41 @@ class Super_MCP_Rest
         return $this->raw($status, $body, $nonce, $secret, $conn);
     }
 
-    /** Emit a (optionally signed) JSON response with exact-body integrity. */
+    /**
+     * Emit a (optionally signed) JSON response with EXACT-BODY integrity
+     * (Phase 8.5). The HMAC covers the precise bytes we transmit, so we must emit
+     * those exact bytes. WordPress would otherwise re-serialize the response data
+     * (changing escaping/ordering) and break the signature. We therefore hook
+     * `rest_pre_serve_request` to write the raw JSON we hashed.
+     */
     private function raw(int $status, array $body, ?string $request_nonce, string $secret, string $conn = '')
     {
         $raw = wp_json_encode($body);
-        $response = new WP_REST_Response(null, $status);
-        $response->set_headers(['Content-Type' => 'application/json']);
+
+        $headers = ['Content-Type' => 'application/json'];
         if ($request_nonce !== null && $secret !== '') {
-            foreach (Super_MCP_Signing::sign_response($secret, $conn, $request_nonce, $status, $raw) as $k => $v) {
-                $response->header($k, $v);
-            }
+            $headers = array_merge(
+                $headers,
+                Super_MCP_Signing::sign_response($secret, $conn, $request_nonce, $status, $raw)
+            );
         }
-        // Set the exact serialized body so the hash the server verifies matches.
-        $response->set_data(json_decode($raw, true));
-        return $response;
+
+        add_filter('rest_pre_serve_request', function ($served, $result, WP_REST_Request $request) use ($raw, $status, $headers) {
+            if ($request->get_route() !== '/super-mcp/v1/execute') {
+                return $served;
+            }
+            if (!headers_sent()) {
+                status_header($status);
+                foreach ($headers as $name => $value) {
+                    header($name . ': ' . $value);
+                }
+            }
+            echo $raw; // exact bytes that were hashed + signed
+            return true; // mark the request as served
+        }, 10, 3);
+
+        // The real payload is emitted by the filter above; this is a placeholder.
+        return new WP_REST_Response(null, $status);
     }
 
     private function lower_headers(array $headers): array

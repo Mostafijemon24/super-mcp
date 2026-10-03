@@ -109,9 +109,24 @@ describe("request signing round-trip", () => {
     });
   });
 
-  it("rejects an unsupported protocol version", async () => {
+  it("rejects a newer, unsupported protocol version deterministically", async () => {
     const signed = signRequest({ secret: SECRET, connectionId: CONN, method: "POST", path: "/x", body: {} });
     const headers = { ...signed.headers, "x-smcp-version": "99" };
+    await expect(
+      verifyRequest({
+        secret: SECRET,
+        method: "POST",
+        path: "/x",
+        headers,
+        rawBody: signed.rawBody,
+        nonceStore: new InMemoryNonceStore(),
+      }),
+    ).rejects.toMatchObject({ code: "PROTOCOL_VERSION_UNSUPPORTED" });
+  });
+
+  it("tells an older connector to upgrade", async () => {
+    const signed = signRequest({ secret: SECRET, connectionId: CONN, method: "POST", path: "/x", body: {} });
+    const headers = { ...signed.headers, "x-smcp-version": "0" };
     await expect(
       verifyRequest({
         secret: SECRET,

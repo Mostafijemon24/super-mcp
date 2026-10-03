@@ -6,7 +6,8 @@ import {
   hmacSign,
   sha256Hex,
 } from "./canonical.js";
-import { DEFAULT_MAX_SKEW_SECONDS, HEADERS, MIN_SUPPORTED_VERSION, PROTOCOL_VERSION } from "./constants.js";
+import { DEFAULT_MAX_SKEW_SECONDS, HEADERS } from "./constants.js";
+import { assertProtocolCompatibility, checkProtocolCompatibility } from "./version.js";
 import type { NonceStore } from "./nonce-store.js";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -15,16 +16,6 @@ function readHeader(headers: HeaderBag, name: string): string | undefined {
   const v = headers[name] ?? headers[name.toLowerCase()];
   if (Array.isArray(v)) return v[0];
   return v;
-}
-
-function assertVersion(version: string | undefined): string {
-  if (!version) throw new AppError("UNAUTHORIZED", "Missing protocol version");
-  if (version < MIN_SUPPORTED_VERSION || version !== PROTOCOL_VERSION) {
-    throw new AppError("CONNECTOR_UPGRADE_REQUIRED", `Unsupported connector protocol version '${version}'`, {
-      details: { got: version, expected: PROTOCOL_VERSION },
-    });
-  }
-  return version;
 }
 
 function assertSkew(timestamp: number, now: number, maxSkew: number): void {
@@ -63,7 +54,7 @@ export async function verifyRequest(input: VerifyRequestInput): Promise<Verified
   const now = Math.floor((input.now ?? Date.now()) / 1000);
   const maxSkew = input.maxSkewSeconds ?? DEFAULT_MAX_SKEW_SECONDS;
 
-  const version = assertVersion(readHeader(input.headers, HEADERS.version));
+  const version = assertProtocolCompatibility(readHeader(input.headers, HEADERS.version));
   const connectionId = readHeader(input.headers, HEADERS.connection);
   const timestampRaw = readHeader(input.headers, HEADERS.timestamp);
   const nonce = readHeader(input.headers, HEADERS.nonce);
@@ -123,12 +114,12 @@ export function verifyResponse(input: VerifyResponseInput): void {
 
   const versionHeader = readHeader(input.headers, HEADERS.version);
   if (!versionHeader) throw new AppError("REMOTE_ERROR", "Connector response missing protocol version");
-  if (versionHeader !== PROTOCOL_VERSION) {
-    throw new AppError("CONNECTOR_UPGRADE_REQUIRED", `Unsupported connector protocol version '${versionHeader}'`, {
-      details: { got: versionHeader, expected: PROTOCOL_VERSION },
-    });
+  // Present-but-unsupported → deterministic typed error; missing → REMOTE_ERROR above.
+  const compat = checkProtocolCompatibility(versionHeader);
+  if (!compat.ok) {
+    throw new AppError(compat.code, compat.message, { details: { advertised: versionHeader } });
   }
-  const version = versionHeader;
+  const version = compat.version;
   const connectionId = readHeader(input.headers, HEADERS.connection);
   const timestampRaw = readHeader(input.headers, HEADERS.timestamp);
   const signature = readHeader(input.headers, HEADERS.signature);

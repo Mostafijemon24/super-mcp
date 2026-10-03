@@ -17,7 +17,7 @@ import type {
   PairingSessionRow,
   WebsiteRow,
 } from "@super-mcp/database";
-import { PROTOCOL_VERSION } from "@super-mcp/connector-protocol";
+import { CONNECTOR_CAPABILITIES, PROTOCOL_VERSION } from "@super-mcp/connector-protocol";
 import { WordPressConnectorClient } from "./connector-client.js";
 import {
   ConnectorHealthSchema,
@@ -103,6 +103,8 @@ export interface ResolvedConnection {
   readonly siteUrl: string;
   readonly secret: string;
   readonly scopes: readonly string[];
+  /** Capabilities advertised by this connector at pairing (negotiated). */
+  readonly capabilities: readonly string[];
 }
 
 export interface ConnectionSelector {
@@ -111,6 +113,9 @@ export interface ConnectionSelector {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const KNOWN_CAPABILITIES: readonly string[] = Object.values(CONNECTOR_CAPABILITIES);
+const DEFAULT_CAPABILITIES: readonly string[] = KNOWN_CAPABILITIES;
 
 function tenantCtx(principal: Principal): { userId: string; organizationId: string } {
   return { userId: principal.userId, organizationId: principal.organizationId };
@@ -188,7 +193,20 @@ export class WordPressService {
     const secret = await this.deps.vault.reveal(connection.credential_id, principal.organizationId);
     if (!secret) throw Errors.connectionRevoked("WordPress connector credential is unavailable");
 
-    return { connection, siteUrl, secret, scopes: connection.scopes };
+    const capabilities = Array.isArray(connection.account?.capabilities)
+      ? (connection.account.capabilities as unknown[]).filter((c): c is string => typeof c === "string")
+      : [];
+    return { connection, siteUrl, secret, scopes: connection.scopes, capabilities };
+  }
+
+  /** Deterministic capability gate (§ frozen contract): CAPABILITY_NOT_SUPPORTED. */
+  private assertCapability(resolved: ResolvedConnection, capability: string): void {
+    if (!resolved.capabilities.includes(capability)) {
+      throw Errors.capabilityNotSupported(
+        `Connector did not advertise capability '${capability}'`,
+        { details: { capability, advertised: resolved.capabilities } },
+      );
+    }
   }
 
   // ── Read operations ─────────────────────────────────────────────────────────
@@ -261,6 +279,7 @@ export class WordPressService {
     if (!isRepairAction(input.action)) {
       throw Errors.validation(`Unknown or disallowed repair action '${input.action}'`);
     }
+    this.assertCapability(resolved, "repair.apply");
     if (!resolved.scopes.includes("wp.repair")) {
       throw Errors.scopeRequired(["wp.repair"]);
     }
@@ -329,8 +348,20 @@ export class WordPressService {
    */
   async completePairing(input: {
     token: unknown;
-    site: { connectorVersion: string; wpVersion?: string; phpVersion?: string; siteIdentity?: string };
-  }): Promise<{ connectionId: string; secret: string; protocolVersion: string; scopes: readonly string[] }> {
+    site: {
+      connectorVersion: string;
+      wpVersion?: string;
+      phpVersion?: string;
+      siteIdentity?: string;
+      capabilities?: readonly string[];
+    };
+  }): Promise<{
+    connectionId: string;
+    secret: string;
+    protocolVersion: string;
+    scopes: readonly string[];
+    capabilities: readonly string[];
+  }> {
     if (!isWellFormedPairingToken(input.token)) {
       throw Errors.unauthorized("Malformed pairing token");
     }
@@ -347,6 +378,11 @@ export class WordPressService {
       secret,
     });
 
+    // Capabilities are negotiated: honor what the connector advertised, filtered
+    // to the known set; default to the full set if it advertised none.
+    const advertised = input.site.capabilities ?? DEFAULT_CAPABILITIES;
+    const capabilities = advertised.filter((c) => (KNOWN_CAPABILITIES as readonly string[]).includes(c));
+
     await this.deps.connectorAdmin.activateConnection({
       connectionId: consumed.connectionId,
       organizationId: consumed.organizationId,
@@ -354,6 +390,7 @@ export class WordPressService {
       scopes: this.defaultScopes,
       account: {
         siteUrl: consumed.siteUrl,
+        capabilities,
         ...(input.site.wpVersion ? { wpVersion: input.site.wpVersion } : {}),
         ...(input.site.phpVersion ? { phpVersion: input.site.phpVersion } : {}),
         ...(input.site.siteIdentity ? { siteIdentity: input.site.siteIdentity } : {}),
@@ -366,6 +403,7 @@ export class WordPressService {
       secret,
       protocolVersion: PROTOCOL_VERSION,
       scopes: this.defaultScopes,
+      capabilities,
     };
   }
 

@@ -51,6 +51,8 @@ export const ConnectorSiteInfoSchema = z.object({
   isMultisite: z.boolean().optional(),
   activeTheme: z.string().optional(),
   activePlugins: z.array(z.string()).optional(),
+  /** Capabilities the connector advertises (negotiated, not assumed). */
+  capabilities: z.array(z.string()).optional(),
 });
 export type ConnectorSiteInfo = z.infer<typeof ConnectorSiteInfoSchema>;
 

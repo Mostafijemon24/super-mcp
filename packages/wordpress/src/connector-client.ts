@@ -83,6 +83,8 @@ function mapConnectorError(code: string | undefined, message: string): AppError 
       return Errors.unauthorized(message);
     case "UPGRADE_REQUIRED":
       return Errors.connectorUpgradeRequired(message);
+    case "RATE_LIMITED":
+      return new AppError("RATE_LIMITED", message);
     default:
       return Errors.remoteError(message);
   }

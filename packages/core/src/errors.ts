@@ -25,6 +25,7 @@ export type ErrorCode =
   | "PARTIAL_FAILURE"
   | "CAPABILITY_NOT_SUPPORTED"
   | "CONNECTOR_UPGRADE_REQUIRED"
+  | "PROTOCOL_VERSION_UNSUPPORTED"
   | "EXTERNAL_CREDENTIAL_REQUIRED"
   | "STRICT_MODE_STOP"
   | "VERIFICATION_FAILED"
@@ -95,6 +96,8 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 207;
     case "CONNECTOR_UPGRADE_REQUIRED":
       return 426;
+    case "PROTOCOL_VERSION_UNSUPPORTED":
+      return 505;
     case "CAPABILITY_NOT_SUPPORTED":
     case "EXTERNAL_CREDENTIAL_REQUIRED":
     case "STRICT_MODE_STOP":
@@ -130,6 +133,8 @@ export const Errors = {
     new AppError("PARTIAL_FAILURE", message, { details }),
   connectorUpgradeRequired: (message: string, details?: Record<string, unknown>) =>
     new AppError("CONNECTOR_UPGRADE_REQUIRED", message, { details }),
+  protocolVersionUnsupported: (message: string, details?: Record<string, unknown>) =>
+    new AppError("PROTOCOL_VERSION_UNSUPPORTED", message, { details }),
   unauthorized: (message = "Not authorized", options?: AppErrorOptions) =>
     new AppError("UNAUTHORIZED", message, options),
   notFound: (message = "Not found", options?: AppErrorOptions) =>
