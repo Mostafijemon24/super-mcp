@@ -38,18 +38,35 @@ runtime smoke`.
   auth middleware emitting discovery-capable 401 challenges, `system.version`,
   `system.selfTest`, `system.whoami`.
 
-### Phase 5 — MCP Client (foundation) �️ partial
+### Phase 5 — MCP Client (foundation) ◑ partial
 - The gateway consumes the official MCP SDK; a dedicated External MCP **client**
   package for federation (§75–77) is scheduled next.
+
+### Phase 6 — Database-level tenant isolation ✅
+- `@super-mcp/database`: `pg`-based layer (ORM-free, deliberate — see
+  [DATABASE.md](DATABASE.md)), transaction-local tenant GUCs, SQL migration runner,
+  repositories, membership-gated `TenantContext` resolver, admin bootstrap, seed.
+- **PostgreSQL RLS** on all tenant tables + identity policies; app role (RLS
+  enforced) vs owner role (migrations/seed). Audit logs append-only for the app role.
+- 9 integration tests vs **real Postgres**: cross-tenant, IDOR, enumeration,
+  `WITH CHECK`, worker-by-id, audit isolation, org switching.
+
+### Phase 7 — Dynamic Tool Registry ✅
+- `@super-mcp/authorization`: roles + granular permissions + `AuthorizationService`.
+- `@super-mcp/registry`: `ToolRegistry` (versioning, search, capability discovery,
+  permission-based hiding), `ProviderRegistry`, `PolicyEngine`, and the
+  `ToolExecutor` pipeline (authn→tenant→authz→validate→policy→connection→scope→
+  provider→approval→execute→verify→audit). See [TOOLS.md](TOOLS.md).
+- Gateway rewired: dynamic `tools/list` from the registry (permission-filtered),
+  `tools/call` exclusively through the executor, membership→role principal resolver.
+- 23 tests (authorization 6 + registry 17) + gateway contract/security tests.
 
 ## Remaining phases (not yet built)
 
 | Phase | Scope | Notes |
 | --- | --- | --- |
 | 5 | External MCP client / federation | discover, listTools, callTool, trust policy |
-| 6 | Tenant isolation (DB-level) | Postgres + `organization_id` on every row, cross-tenant tests |
-| 7 | Tool registry | metadata/schema/risk/scopes, dynamic discovery (§71–72) |
-| 8 | Provider registry | `ProviderAdapter` interfaces, capability registry (§73–74) |
+| 8 | WordPress connector pairing | lightweight bridge, pairing tokens (next vertical slice) |
 | 9 | Task engine | BullMQ, states, idempotency, retries, checkpoints (§108–112, §176) |
 | 10 | Verification engine | real external-state checks (§55–56) |
 | 11 | Connector protocol | pairing tokens, heartbeat, revocation (§78–85) |

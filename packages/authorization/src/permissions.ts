@@ -1,0 +1,93 @@
+/**
+ * Granular permission catalog (§17) and role → permission mapping (§16).
+ *
+ * Permissions are internal capability grants. They are DISTINCT from external
+ * provider OAuth scopes (§42): e.g. the internal permission `tool.execute` vs the
+ * Google OAuth scope `https://www.googleapis.com/auth/adwords`.
+ */
+export const PERMISSIONS = [
+  "organization.read",
+  "organization.manage",
+  "website.read",
+  "website.write",
+  "website.delete",
+  "connection.read",
+  "connection.manage",
+  "mcp.read",
+  "mcp.manage",
+  "tool.execute",
+  "tool.manage",
+  "task.read",
+  "task.execute",
+  "task.cancel",
+  "audit.read",
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLES = [
+  "OWNER",
+  "ADMIN",
+  "MANAGER",
+  "OPERATOR",
+  "DEVELOPER",
+  "VIEWER",
+] as const;
+
+export type Role = (typeof ROLES)[number];
+
+const ALL: readonly Permission[] = PERMISSIONS;
+
+const READ_ONLY: readonly Permission[] = [
+  "organization.read",
+  "website.read",
+  "connection.read",
+  "mcp.read",
+  "task.read",
+  "audit.read",
+];
+
+/** Explicit, auditable role → permission matrix. No scattered role checks (§16). */
+export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+  OWNER: ALL,
+  ADMIN: ALL,
+  MANAGER: [
+    "organization.read",
+    "website.read",
+    "website.write",
+    "website.delete",
+    "connection.read",
+    "connection.manage",
+    "mcp.read",
+    "tool.execute",
+    "task.read",
+    "task.execute",
+    "task.cancel",
+    "audit.read",
+  ],
+  OPERATOR: [
+    "organization.read",
+    "website.read",
+    "website.write",
+    "connection.read",
+    "tool.execute",
+    "task.read",
+    "task.execute",
+  ],
+  DEVELOPER: [
+    "organization.read",
+    "website.read",
+    "connection.read",
+    "mcp.read",
+    "mcp.manage",
+    "tool.execute",
+    "tool.manage",
+    "task.read",
+    "task.execute",
+  ],
+  VIEWER: READ_ONLY,
+};
+
+export function permissionsForRole(role: Role): ReadonlySet<Permission> {
+  return new Set(ROLE_PERMISSIONS[role]);
+}

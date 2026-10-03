@@ -11,6 +11,8 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "REAUTH_REQUIRED"
   | "SCOPE_REQUIRED"
+  | "CONNECTION_REQUIRED"
+  | "APPROVAL_REQUIRED"
   | "NOT_FOUND"
   | "CONFLICT"
   | "VALIDATION"
@@ -64,6 +66,9 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "FORBIDDEN":
     case "SCOPE_REQUIRED":
       return 403;
+    case "CONNECTION_REQUIRED":
+    case "APPROVAL_REQUIRED":
+      return 428;
     case "NOT_FOUND":
       return 404;
     case "CONFLICT":
@@ -91,6 +96,12 @@ export const Errors = {
     new AppError("REAUTH_REQUIRED", message, options),
   scopeRequired: (requiredScopes: readonly string[], message = "Additional permission required") =>
     new AppError("SCOPE_REQUIRED", message, { requiredScopes }),
+  connectionRequired: (providerId: string, message?: string) =>
+    new AppError("CONNECTION_REQUIRED", message ?? `Connection required: ${providerId}`, {
+      details: { providerId, action: "connect" },
+    }),
+  approvalRequired: (message = "Approval required for this operation", details?: Record<string, unknown>) =>
+    new AppError("APPROVAL_REQUIRED", message, { details }),
   unauthorized: (message = "Not authorized", options?: AppErrorOptions) =>
     new AppError("UNAUTHORIZED", message, options),
   notFound: (message = "Not found", options?: AppErrorOptions) =>

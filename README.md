@@ -10,7 +10,7 @@ orchestration layer.
 ## Status
 
 This repository is being built **phase-by-phase**. The current delivery covers
-**Phases 1–5** of the [implementation plan](docs/IMPLEMENTATION_PLAN.md):
+**Phases 1–7** of the [implementation plan](docs/IMPLEMENTATION_PLAN.md):
 
 | Area | Package | State |
 | --- | --- | --- |
@@ -18,11 +18,14 @@ This repository is being built **phase-by-phase**. The current delivery covers
 | Security (envelope encryption, credential vault, secret redaction) | `@super-mcp/security` | ✅ implemented + tested |
 | Auth (OAuth 2.1 metadata, PKCE S256, JWT resource-server verification) | `@super-mcp/auth` | ✅ implemented + tested |
 | Connection subsystem (ConnectionProvider, ConnectionManager, multi-account) | `@super-mcp/connections` | ✅ implemented + tested |
-| MCP Gateway (Streamable HTTP, discovery, 401 challenge, system tools) | `@super-mcp/mcp-gateway` | ✅ implemented + tested |
-| WordPress / SEO / Ads / Media / Browser / Cloud MCP, Task engine, Dashboard, Billing | — | ⏳ planned (see roadmap) |
+| **Database + tenant isolation (Postgres RLS, migrations, repositories)** | `@super-mcp/database` | ✅ implemented + tested (real PG) |
+| **Authorization (RBAC roles + granular permissions)** | `@super-mcp/authorization` | ✅ implemented + tested |
+| **Tool/Provider Registry + ToolExecutor pipeline** | `@super-mcp/registry` | ✅ implemented + tested |
+| MCP Gateway (Streamable HTTP, discovery, dynamic registry-driven tools) | `@super-mcp/mcp-gateway` | ✅ implemented + tested |
+| WordPress connector / SEO / Ads / Media / Browser / Cloud MCP, Task engine, Dashboard, Billing | — | ⏳ planned (see roadmap) |
 
-Nothing here is faked: every claim above is backed by passing tests and a live
-runtime smoke test.
+Nothing here is faked: every claim above is backed by **82 passing tests** (incl.
+real-Postgres RLS integration tests) and a live runtime smoke test.
 
 ## Repository layout
 
@@ -32,9 +35,12 @@ packages/
   security/      envelope encryption, CredentialVault, secret redaction
   auth/          OAuth 2.1 metadata, PKCE, WWW-Authenticate, TokenVerifier
   connections/   ConnectionProvider abstraction + ConnectionManager
+  database/      Postgres + RLS, tenant context, migrations, repositories
+  authorization/ RBAC roles + granular permissions + AuthorizationService
+  registry/      ToolRegistry + ProviderRegistry + ToolExecutor pipeline
 apps/
   mcp-gateway/   server-side MCP endpoint (Streamable HTTP) + discovery
-docs/            architecture, authentication, connections, security, compat
+docs/            architecture, auth, connections, security, database, tools, compat
 ```
 
 Future workspaces (`apps/{api,worker,dashboard}`, `connectors/*`,

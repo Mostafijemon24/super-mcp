@@ -16,8 +16,11 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
     "@super-mcp/auth": "workspace:*",
+    "@super-mcp/authorization": "workspace:*",
     "@super-mcp/connections": "workspace:*",
     "@super-mcp/core": "workspace:*",
+    "@super-mcp/database": "workspace:*",
+    "@super-mcp/registry": "workspace:*",
     "@super-mcp/security": "workspace:*",
     "express": "^4.21.2",
     "zod": "^3.24.1"

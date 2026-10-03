@@ -4,21 +4,31 @@ import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
 } from "@super-mcp/auth";
-import { Logger } from "@super-mcp/core";
+import { Logger, toAppError } from "@super-mcp/core";
 import { redact } from "@super-mcp/security";
+import { ProviderRegistry, ToolExecutor, type ToolRegistry } from "@super-mcp/registry";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
 import { createAuthMiddleware, type AuthedRequest } from "./auth-middleware.js";
-import { buildMcpServer } from "./mcp-server.js";
+import { buildMcpServer, createSystemRegistry } from "./mcp-server.js";
+import { defaultPrincipalResolver, type PrincipalResolver } from "./principal.js";
 
 export interface AppDeps {
   readonly config?: GatewayConfig;
   readonly logger?: Logger;
+  readonly registry?: ToolRegistry;
+  readonly providers?: ProviderRegistry;
+  readonly executor?: ToolExecutor;
+  readonly resolvePrincipal?: PrincipalResolver;
 }
 
 export function createApp(deps: AppDeps = {}): Express {
   const config = deps.config ?? loadGatewayConfig();
   const logger =
     deps.logger ?? new Logger({ base: { service: "mcp-gateway" }, redact });
+  const registry = deps.registry ?? createSystemRegistry(config);
+  const providers = deps.providers ?? new ProviderRegistry();
+  const executor = deps.executor ?? new ToolExecutor({ registry, providers });
+  const resolvePrincipal = deps.resolvePrincipal ?? defaultPrincipalResolver;
   const app = express();
   app.use(express.json({ limit: "4mb" }));
 
@@ -72,7 +82,25 @@ export function createApp(deps: AppDeps = {}): Express {
   const authMiddleware = createAuthMiddleware(config);
 
   app.post("/mcp", authMiddleware, async (req: AuthedRequest, res: Response) => {
-    const server = buildMcpServer(config, { ...(req.claims ? { claims: req.claims } : {}) });
+    if (!req.claims) {
+      res.status(401).json({ error: "invalid_token" });
+      return;
+    }
+    // Resolve the trusted principal (membership → role) before any tool runs (§5, §28).
+    let principal;
+    try {
+      principal = await resolvePrincipal(req.claims);
+    } catch (e) {
+      const err = toAppError(e);
+      res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+      return;
+    }
+
+    const server = buildMcpServer(config, {
+      registry,
+      executor,
+      ctx: { principal, claims: req.claims },
+    });
     // Stateless mode: one transport+server per request (horizontally scalable, §184).
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
