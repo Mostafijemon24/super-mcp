@@ -1,0 +1,12 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "connectors/*"
+  - "mcp-servers/*"
+
+# pnpm 11 reads build-approval + run settings from here (not package.json).
+onlyBuiltDependencies:
+  - esbuild
+verifyDepsBeforeRun: false
+allowBuilds:
+  esbuild: set this to true or false

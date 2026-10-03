@@ -1,0 +1,52 @@
+# Super MCP — local development stack.
+# Application services (api / worker / dashboard) are added in later phases.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: supermcp
+      POSTGRES_PASSWORD: supermcp
+      POSTGRES_DB: supermcp
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./.data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supermcp"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./.data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mcp-gateway:
+    build:
+      context: .
+      dockerfile: apps/mcp-gateway/Dockerfile
+    environment:
+      NODE_ENV: production
+      MCP_GATEWAY_PORT: "8787"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8787}
+      AUTH_ISSUER: ${AUTH_ISSUER:-}
+      AUTH_AUTHORIZATION_ENDPOINT: ${AUTH_AUTHORIZATION_ENDPOINT:-}
+      AUTH_TOKEN_ENDPOINT: ${AUTH_TOKEN_ENDPOINT:-}
+      AUTH_JWKS_URI: ${AUTH_JWKS_URI:-}
+      AUTH_RESOURCE: ${AUTH_RESOURCE:-http://localhost:8787/mcp}
+    ports:
+      - "8787:8787"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
