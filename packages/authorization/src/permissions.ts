@@ -21,6 +21,13 @@ export const PERMISSIONS = [
   "task.execute",
   "task.cancel",
   "audit.read",
+  // WordPress vertical (§8). `wordpress.read`/`wordpress.diagnose` are
+  // non-mutating; `wordpress.repair` gates state-changing fixes; `wordpress.connect`
+  // gates pairing/connection provisioning.
+  "wordpress.read",
+  "wordpress.diagnose",
+  "wordpress.repair",
+  "wordpress.connect",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -45,6 +52,7 @@ const READ_ONLY: readonly Permission[] = [
   "mcp.read",
   "task.read",
   "audit.read",
+  "wordpress.read",
 ];
 
 /** Explicit, auditable role → permission matrix. No scattered role checks (§16). */
@@ -64,6 +72,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "task.execute",
     "task.cancel",
     "audit.read",
+    "wordpress.read",
+    "wordpress.diagnose",
+    "wordpress.repair",
+    "wordpress.connect",
   ],
   OPERATOR: [
     "organization.read",
@@ -73,6 +85,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "tool.execute",
     "task.read",
     "task.execute",
+    "wordpress.read",
+    "wordpress.diagnose",
   ],
   DEVELOPER: [
     "organization.read",
@@ -84,6 +98,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "tool.manage",
     "task.read",
     "task.execute",
+    "wordpress.read",
+    "wordpress.diagnose",
   ],
   VIEWER: READ_ONLY,
 };

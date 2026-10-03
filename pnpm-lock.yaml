@@ -41,6 +41,9 @@ importers:
       '@super-mcp/connections':
         specifier: workspace:*
         version: link:../../packages/connections
+      '@super-mcp/connector-protocol':
+        specifier: workspace:*
+        version: link:../../packages/connector-protocol
       '@super-mcp/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -53,6 +56,9 @@ importers:
       '@super-mcp/security':
         specifier: workspace:*
         version: link:../../packages/security
+      '@super-mcp/wordpress':
+        specifier: workspace:*
+        version: link:../../packages/wordpress
       express:
         specifier: ^4.21.2
         version: 4.22.3(supports-color@7.2.0)
@@ -72,6 +78,15 @@ importers:
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
+
+  connectors/wordpress-reference:
+    dependencies:
+      '@super-mcp/connector-protocol':
+        specifier: workspace:*
+        version: link:../../packages/connector-protocol
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../../packages/core
 
   packages/auth:
     dependencies:
@@ -103,6 +118,12 @@ importers:
         specifier: workspace:*
         version: link:../security
 
+  packages/connector-protocol:
+    dependencies:
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/core: {}
 
   packages/database:
@@ -110,6 +131,9 @@ importers:
       '@super-mcp/core':
         specifier: workspace:*
         version: link:../core
+      '@super-mcp/security':
+        specifier: workspace:*
+        version: link:../security
       pg:
         specifier: ^8.13.1
         version: 8.23.1
@@ -138,6 +162,37 @@ importers:
       '@super-mcp/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/wordpress:
+    dependencies:
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/connections':
+        specifier: workspace:*
+        version: link:../connections
+      '@super-mcp/connector-protocol':
+        specifier: workspace:*
+        version: link:../connector-protocol
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@super-mcp/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@super-mcp/security':
+        specifier: workspace:*
+        version: link:../security
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@super-mcp/wordpress-reference':
+        specifier: workspace:*
+        version: link:../../connectors/wordpress-reference
 
 packages:
 

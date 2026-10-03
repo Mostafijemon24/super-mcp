@@ -12,13 +12,19 @@ export type ErrorCode =
   | "REAUTH_REQUIRED"
   | "SCOPE_REQUIRED"
   | "CONNECTION_REQUIRED"
+  | "CONNECTION_REVOKED"
   | "APPROVAL_REQUIRED"
+  | "REQUIRES_INPUT"
   | "NOT_FOUND"
   | "CONFLICT"
   | "VALIDATION"
   | "RATE_LIMITED"
+  | "TIMEOUT"
   | "PROVIDER_UNAVAILABLE"
+  | "REMOTE_ERROR"
+  | "PARTIAL_FAILURE"
   | "CAPABILITY_NOT_SUPPORTED"
+  | "CONNECTOR_UPGRADE_REQUIRED"
   | "EXTERNAL_CREDENTIAL_REQUIRED"
   | "STRICT_MODE_STOP"
   | "VERIFICATION_FAILED"
@@ -65,10 +71,13 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "UNAUTHORIZED":
     case "FORBIDDEN":
     case "SCOPE_REQUIRED":
+    case "CONNECTION_REVOKED":
       return 403;
     case "CONNECTION_REQUIRED":
     case "APPROVAL_REQUIRED":
       return 428;
+    case "REQUIRES_INPUT":
+      return 422;
     case "NOT_FOUND":
       return 404;
     case "CONFLICT":
@@ -77,8 +86,15 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 422;
     case "RATE_LIMITED":
       return 429;
+    case "TIMEOUT":
+      return 504;
     case "PROVIDER_UNAVAILABLE":
+    case "REMOTE_ERROR":
       return 502;
+    case "PARTIAL_FAILURE":
+      return 207;
+    case "CONNECTOR_UPGRADE_REQUIRED":
+      return 426;
     case "CAPABILITY_NOT_SUPPORTED":
     case "EXTERNAL_CREDENTIAL_REQUIRED":
     case "STRICT_MODE_STOP":
@@ -100,8 +116,20 @@ export const Errors = {
     new AppError("CONNECTION_REQUIRED", message ?? `Connection required: ${providerId}`, {
       details: { providerId, action: "connect" },
     }),
+  connectionRevoked: (message = "Connection has been revoked", details?: Record<string, unknown>) =>
+    new AppError("CONNECTION_REVOKED", message, { details }),
   approvalRequired: (message = "Approval required for this operation", details?: Record<string, unknown>) =>
     new AppError("APPROVAL_REQUIRED", message, { details }),
+  requiresInput: (message: string, details?: Record<string, unknown>) =>
+    new AppError("REQUIRES_INPUT", message, { details }),
+  timeout: (message: string, details?: Record<string, unknown>) =>
+    new AppError("TIMEOUT", message, { details }),
+  remoteError: (message: string, details?: Record<string, unknown>) =>
+    new AppError("REMOTE_ERROR", message, { details }),
+  partialFailure: (message: string, details?: Record<string, unknown>) =>
+    new AppError("PARTIAL_FAILURE", message, { details }),
+  connectorUpgradeRequired: (message: string, details?: Record<string, unknown>) =>
+    new AppError("CONNECTOR_UPGRADE_REQUIRED", message, { details }),
   unauthorized: (message = "Not authorized", options?: AppErrorOptions) =>
     new AppError("UNAUTHORIZED", message, options),
   notFound: (message = "Not found", options?: AppErrorOptions) =>

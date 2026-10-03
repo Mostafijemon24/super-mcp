@@ -2,6 +2,8 @@ import { Logger } from "@super-mcp/core";
 import { redact } from "@super-mcp/security";
 import { createApp } from "./app.js";
 import { loadGatewayConfig } from "./config.js";
+import { createSystemRegistry } from "./mcp-server.js";
+import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 
 const config = loadGatewayConfig();
 const logger = new Logger({
@@ -10,7 +12,22 @@ const logger = new Logger({
   redact,
 });
 
-const app = createApp({ config, logger });
+// Compose the WordPress vertical when a database + master key are configured.
+const app = isWordPressConfigured()
+  ? (() => {
+      const wp = buildWordPressGateway(createSystemRegistry(config));
+      logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
+      return createApp({
+        config,
+        logger,
+        registry: wp.registry,
+        providers: wp.providers,
+        executor: wp.executor,
+        resolvePrincipal: wp.resolvePrincipal,
+        wordpress: { service: wp.service },
+      });
+    })()
+  : createApp({ config, logger });
 
 app.listen(config.port, () => {
   logger.info("Super MCP gateway listening", {

@@ -7,6 +7,7 @@ import {
 import { Logger, toAppError } from "@super-mcp/core";
 import { redact } from "@super-mcp/security";
 import { ProviderRegistry, ToolExecutor, type ToolRegistry } from "@super-mcp/registry";
+import type { WordPressService } from "@super-mcp/wordpress";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
 import { createAuthMiddleware, type AuthedRequest } from "./auth-middleware.js";
 import { buildMcpServer, createSystemRegistry } from "./mcp-server.js";
@@ -19,6 +20,13 @@ export interface AppDeps {
   readonly providers?: ProviderRegistry;
   readonly executor?: ToolExecutor;
   readonly resolvePrincipal?: PrincipalResolver;
+  /** When set, mounts the connector pairing + heartbeat endpoints (§8). */
+  readonly wordpress?: { readonly service: WordPressService };
+}
+
+/** Request augmented with the exact raw body bytes (needed for HMAC verification). */
+interface RawBodyRequest extends Request {
+  rawBody?: string;
 }
 
 export function createApp(deps: AppDeps = {}): Express {
@@ -30,7 +38,16 @@ export function createApp(deps: AppDeps = {}): Express {
   const executor = deps.executor ?? new ToolExecutor({ registry, providers });
   const resolvePrincipal = deps.resolvePrincipal ?? defaultPrincipalResolver;
   const app = express();
-  app.use(express.json({ limit: "4mb" }));
+  app.use(
+    express.json({
+      limit: "4mb",
+      // Capture the exact bytes so connector HMAC verification hashes the same
+      // payload express parsed (re-serialization would change the digest).
+      verify: (req, _res, buf) => {
+        (req as unknown as RawBodyRequest).rawBody = buf.toString("utf8");
+      },
+    }),
+  );
 
   // ── Discovery / metadata (§15, §16) ───────────────────────────────────────
   app.get("/.well-known/oauth-protected-resource", (_req: Request, res: Response) => {
@@ -77,6 +94,60 @@ export function createApp(deps: AppDeps = {}): Express {
   app.get("/version", (_req, res) =>
     res.json({ product: "Super MCP", component: "mcp-gateway", version: "0.1.0" }),
   );
+
+  // ── Connector endpoints (§8) ───────────────────────────────────────────────
+  // These are authenticated by the one-time pairing token / HMAC signature, NOT
+  // by the OAuth resource-server middleware (the caller is a connector, not a
+  // user session). Tokens and secrets are never logged.
+  if (deps.wordpress) {
+    const wp = deps.wordpress.service;
+
+    app.post("/connector/v1/pair", async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as { token?: unknown; site?: Record<string, unknown> };
+        const site = (body.site ?? {}) as { connectorVersion?: string } & Record<string, unknown>;
+        const result = await wp.completePairing({
+          token: body.token,
+          site: {
+            connectorVersion: String(site.connectorVersion ?? "unknown"),
+            ...(typeof site.wpVersion === "string" ? { wpVersion: site.wpVersion } : {}),
+            ...(typeof site.phpVersion === "string" ? { phpVersion: site.phpVersion } : {}),
+            ...(typeof site.siteIdentity === "string" ? { siteIdentity: site.siteIdentity } : {}),
+          },
+        });
+        res.json(result);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connector/v1/heartbeat", async (req: Request, res: Response) => {
+      try {
+        const headers = req.headers as Record<string, string | string[] | undefined>;
+        const connectionId =
+          (req.get("x-smcp-connection") ?? req.get("x-smcp-connection-id") ?? "").trim();
+        if (!connectionId) {
+          res.status(401).json({ code: "UNAUTHORIZED", message: "missing connection id" });
+          return;
+        }
+        const rawBody = (req as RawBodyRequest).rawBody ?? JSON.stringify(req.body ?? {});
+        const body = (req.body ?? {}) as { connectorVersion?: string };
+        const result = await wp.handleHeartbeat({
+          connectionId,
+          method: "POST",
+          path: "/connector/v1/heartbeat",
+          headers,
+          rawBody,
+          ...(typeof body.connectorVersion === "string" ? { connectorVersion: body.connectorVersion } : {}),
+        });
+        res.json(result);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
 
   // ── MCP endpoint (Streamable HTTP, §48) ────────────────────────────────────
   const authMiddleware = createAuthMiddleware(config);
