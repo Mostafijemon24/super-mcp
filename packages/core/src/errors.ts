@@ -49,6 +49,18 @@ export type ErrorCode =
   | "BROWSER_HUMAN_ACTION_REQUIRED"
   | "BROWSER_VERIFICATION_FAILED"
   | "BROWSER_UNAVAILABLE"
+  | "MEDIA_PROVIDER_UNAVAILABLE"
+  | "MEDIA_PROVIDER_AUTH_REQUIRED"
+  | "MEDIA_QUOTA_EXCEEDED"
+  | "MEDIA_COST_LIMIT_EXCEEDED"
+  | "MEDIA_JOB_TIMEOUT"
+  | "MEDIA_ARTIFACT_INVALID"
+  | "MEDIA_STORAGE_FAILED"
+  | "MEDIA_PROVIDER_REJECTED"
+  | "MEDIA_PROVIDER_RATE_LIMITED"
+  | "MEDIA_TRANSFORM_LIMIT_EXCEEDED"
+  | "MEDIA_SSRF_BLOCKED"
+  | "MEDIA_RECONCILIATION_REQUIRED"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -150,7 +162,26 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "BROWSER_HUMAN_ACTION_REQUIRED":
       return 428;
     case "BROWSER_UNAVAILABLE":
+    case "MEDIA_PROVIDER_UNAVAILABLE":
       return 503;
+    case "MEDIA_PROVIDER_AUTH_REQUIRED":
+      return 401;
+    case "MEDIA_QUOTA_EXCEEDED":
+    case "MEDIA_PROVIDER_RATE_LIMITED":
+    case "MEDIA_TRANSFORM_LIMIT_EXCEEDED":
+      return 429;
+    case "MEDIA_COST_LIMIT_EXCEEDED":
+    case "MEDIA_SSRF_BLOCKED":
+      return 403;
+    case "MEDIA_JOB_TIMEOUT":
+      return 504;
+    case "MEDIA_ARTIFACT_INVALID":
+    case "MEDIA_PROVIDER_REJECTED":
+      return 422;
+    case "MEDIA_STORAGE_FAILED":
+      return 500;
+    case "MEDIA_RECONCILIATION_REQUIRED":
+      return 409;
   }
 }
 
@@ -243,6 +274,30 @@ export const Errors = {
     new AppError("BROWSER_VERIFICATION_FAILED", message, { details }),
   browserUnavailable: (message = "Browser runtime unavailable", details?: Record<string, unknown>) =>
     new AppError("BROWSER_UNAVAILABLE", message, { details }),
+  mediaProviderUnavailable: (message = "Media provider is unavailable", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_PROVIDER_UNAVAILABLE", message, { details }),
+  mediaProviderAuthRequired: (message = "Media provider authentication is required", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_PROVIDER_AUTH_REQUIRED", message, { details }),
+  mediaQuotaExceeded: (message = "Media quota exceeded", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_QUOTA_EXCEEDED", message, { details }),
+  mediaCostLimitExceeded: (message = "Media cost limit exceeded", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_COST_LIMIT_EXCEEDED", message, { details }),
+  mediaJobTimeout: (message = "Media job timed out", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_JOB_TIMEOUT", message, { details }),
+  mediaArtifactInvalid: (message = "Media artifact is invalid", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_ARTIFACT_INVALID", message, { details }),
+  mediaStorageFailed: (message = "Media artifact storage failed", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_STORAGE_FAILED", message, { details }),
+  mediaProviderRejected: (message = "Media provider rejected the request", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_PROVIDER_REJECTED", message, { details }),
+  mediaProviderRateLimited: (message = "Media provider rate limit reached", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_PROVIDER_RATE_LIMITED", message, { details }),
+  mediaTransformLimitExceeded: (message = "Image transformation limit exceeded", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_TRANSFORM_LIMIT_EXCEEDED", message, { details }),
+  mediaSsrfBlocked: (message = "Media artifact URL is not a public address", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_SSRF_BLOCKED", message, { details }),
+  mediaReconciliationRequired: (message = "Media provider state requires reconciliation", details?: Record<string, unknown>) =>
+    new AppError("MEDIA_RECONCILIATION_REQUIRED", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;

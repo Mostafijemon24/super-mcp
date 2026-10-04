@@ -50,3 +50,64 @@ export class DefaultPolicyEngine implements PolicyEngine {
     return PolicyDecision.ALLOW;
   }
 }
+
+/** Spend and quota rules for a media operation. Costs are integer minor units. */
+export interface MediaSpendLimits {
+  readonly maxCostPerOperationMinor: number;
+  readonly maxCostPerDayMinor: number;
+  readonly maxOutputCount: number;
+  readonly maxLongEdge: number;
+  readonly approvalCostMinor: number;
+  readonly maxDailyJobs: number;
+  readonly maxConcurrentJobs: number;
+}
+
+export interface MediaSpendInput {
+  readonly estimatedCostMinor: number;
+  readonly outputCount: number;
+  readonly longEdge: number;
+  readonly dailySpendMinor: number;
+  readonly dailyJobs: number;
+  readonly runningJobs: number;
+  readonly limits: MediaSpendLimits;
+}
+
+export type MediaSpendDecision =
+  | { readonly decision: "ALLOW" }
+  | { readonly decision: "APPROVAL"; readonly reason: string }
+  | { readonly decision: "COST_LIMIT"; readonly reason: string }
+  | { readonly decision: "QUOTA"; readonly reason: string }
+  | { readonly decision: "VALIDATION"; readonly reason: string };
+
+/**
+ * Media spend policy. This does not replace tool allow/deny. It decides whether
+ * a typed image operation may spend money. Unknown or non-integer costs are blocked.
+ */
+export function assessMediaSpend(input: MediaSpendInput): MediaSpendDecision {
+  const cost = input.estimatedCostMinor;
+  if (!Number.isSafeInteger(cost) || cost < 0) {
+    return { decision: "COST_LIMIT", reason: "unknown_cost" };
+  }
+  if (!Number.isSafeInteger(input.outputCount) || input.outputCount < 1) {
+    return { decision: "VALIDATION", reason: "output_count" };
+  }
+  if (input.outputCount > input.limits.maxOutputCount) {
+    return { decision: "VALIDATION", reason: "output_count" };
+  }
+  if (input.longEdge > input.limits.maxLongEdge) {
+    return { decision: "VALIDATION", reason: "resolution" };
+  }
+  if (cost > input.limits.maxCostPerOperationMinor) {
+    return { decision: "COST_LIMIT", reason: "operation" };
+  }
+  if (input.dailySpendMinor + cost > input.limits.maxCostPerDayMinor || input.dailyJobs >= input.limits.maxDailyJobs) {
+    return { decision: "QUOTA", reason: "daily" };
+  }
+  if (input.runningJobs >= input.limits.maxConcurrentJobs) {
+    return { decision: "QUOTA", reason: "concurrent" };
+  }
+  if (cost > input.limits.approvalCostMinor || input.outputCount > 1 || input.longEdge >= 2048) {
+    return { decision: "APPROVAL", reason: "cost_or_size" };
+  }
+  return { decision: "ALLOW" };
+}

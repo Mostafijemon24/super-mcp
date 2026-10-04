@@ -12,6 +12,7 @@ import { buildAwsVertical, isAwsConfigured, type AwsVertical } from "./aws.js";
 import { buildCloudflareVertical, isCloudflareConfigured } from "./cloudflare.js";
 import { buildDeploymentVertical } from "./deployment.js";
 import { buildBrowserVertical, isBrowserConfigured } from "./browser.js";
+import { buildMediaVertical, isMediaConfigured } from "./media.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -36,6 +37,7 @@ let githubVertical: GitHubVertical | undefined;
 let awsVertical: AwsVertical | undefined;
 const cloudflareConfigured = isCloudflareConfigured();
 const browserConfigured = isBrowserConfigured();
+const mediaConfigured = isMediaConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -52,7 +54,7 @@ if (wpConfigured) {
   logger.warn("LIVE WORDPRESS CREDENTIALS NOT CONFIGURED — WordPress vertical NOT enabled.");
 }
 
-if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured)) {
+if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured || mediaConfigured)) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -163,6 +165,14 @@ if (browserConfigured && base) {
   logger.warn(
     "LIVE BROWSER AUTOMATION CREDENTIALS NOT CONFIGURED — browser vertical NOT enabled. No browser session was started.",
   );
+}
+
+if (mediaConfigured && base) {
+  const media = buildMediaVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, { media: { service: media.service } });
+  logger.info("Media vertical enabled (typed image provider; no image is generated at startup)");
+} else {
+  logger.warn("LIVE MEDIA PROVIDER CREDENTIALS NOT CONFIGURED");
 }
 
 if (cloudflareConfigured && base) {
