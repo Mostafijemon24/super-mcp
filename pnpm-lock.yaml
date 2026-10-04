@@ -429,6 +429,21 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
 
+  packages/operations:
+    dependencies:
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@super-mcp/security':
+        specifier: workspace:*
+        version: link:../security
+
   packages/planner:
     dependencies:
       '@super-mcp/authorization':

@@ -71,6 +71,8 @@ export class Database {
       await client.query("SELECT set_config('app.current_organization_id', $1, true)", [
         ctx.organizationId,
       ]);
+      await client.query("SET LOCAL statement_timeout = '30s'");
+      await client.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
       const result = await fn(querier(client));
       await client.query("COMMIT");
       return result;

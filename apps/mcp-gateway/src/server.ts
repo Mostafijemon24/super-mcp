@@ -207,6 +207,22 @@ if (cloudflareConfigured && base) {
   );
 }
 
+const productionProvidersConfigured =
+  wpConfigured ||
+  gaConfigured ||
+  seoConfigured ||
+  metaConfigured ||
+  githubConfigured ||
+  awsConfigured ||
+  cloudflareConfigured ||
+  browserConfigured ||
+  mediaConfigured ||
+  federationConfigured ||
+  plannerConfigured;
+if (!productionProvidersConfigured) {
+  logger.warn("LIVE PRODUCTION PROVIDER CREDENTIALS NOT CONFIGURED");
+}
+
 const app = createApp(appDeps);
 
 app.listen(config.port, () => {

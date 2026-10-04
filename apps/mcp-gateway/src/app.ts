@@ -88,6 +88,16 @@ export function createApp(deps: AppDeps = {}): Express {
   // Honor X-Forwarded-For only when explicitly behind a trusted proxy, so client
   // IPs used for rate limiting cannot be trivially spoofed otherwise.
   if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY);
+  app.use((req, res, next) => {
+    if (req.path === "/mcp" || req.path.startsWith("/mcp/")) {
+      next();
+      return;
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
+    next();
+  });
   app.use(
     express.json({
       limit: "4mb",

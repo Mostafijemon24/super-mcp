@@ -36,6 +36,7 @@ export type ErrorCode =
   | "BROWSER_SESSION_REQUIRED"
   | "BROWSER_SESSION_EXPIRED"
   | "BROWSER_SESSION_CLOSED"
+  | "BROWSER_SESSION_LOST"
   | "BROWSER_POLICY_BLOCKED"
   | "BROWSER_ORIGIN_BLOCKED"
   | "BROWSER_NAVIGATION_BLOCKED"
@@ -82,6 +83,9 @@ export type ErrorCode =
   | "MCP_OUTPUT_INVALID"
   | "MCP_SERVER_ERROR"
   | "MCP_UNSUPPORTED"
+  | "QUOTA_EXCEEDED"
+  | "LEASE_FENCED"
+  | "RECOVERY_REQUIRED"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -166,6 +170,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "BROWSER_SESSION_REQUIRED":
     case "BROWSER_SESSION_EXPIRED":
     case "BROWSER_SESSION_CLOSED":
+    case "BROWSER_SESSION_LOST":
       return 409;
     case "BROWSER_POLICY_BLOCKED":
     case "BROWSER_ORIGIN_BLOCKED":
@@ -234,6 +239,11 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 502;
     case "MCP_UNSUPPORTED":
       return 505;
+    case "QUOTA_EXCEEDED":
+      return 429;
+    case "LEASE_FENCED":
+    case "RECOVERY_REQUIRED":
+      return 409;
   }
 }
 
@@ -300,6 +310,8 @@ export const Errors = {
     new AppError("BROWSER_SESSION_EXPIRED", message, { details }),
   browserSessionClosed: (message = "Browser session closed", details?: Record<string, unknown>) =>
     new AppError("BROWSER_SESSION_CLOSED", message, { details }),
+  browserSessionLost: (message = "Browser session was lost", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_SESSION_LOST", message, { details }),
   browserPolicyBlocked: (message: string, details?: Record<string, unknown>) =>
     new AppError("BROWSER_POLICY_BLOCKED", message, { details }),
   browserOriginBlocked: (message = "Origin is not allowed", details?: Record<string, unknown>) =>
@@ -392,6 +404,12 @@ export const Errors = {
     new AppError("MCP_SERVER_ERROR", message, { details }),
   mcpUnsupported: (message = "External MCP protocol is not supported", details?: Record<string, unknown>) =>
     new AppError("MCP_UNSUPPORTED", message, { details }),
+  quotaExceeded: (message = "Organization quota exceeded", details?: Record<string, unknown>) =>
+    new AppError("QUOTA_EXCEEDED", message, { details }),
+  leaseFenced: (message = "Stale worker lease was rejected", details?: Record<string, unknown>) =>
+    new AppError("LEASE_FENCED", message, { details }),
+  recoveryRequired: (message = "Execution requires reconciliation", details?: Record<string, unknown>) =>
+    new AppError("RECOVERY_REQUIRED", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;

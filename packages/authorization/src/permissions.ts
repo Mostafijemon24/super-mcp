@@ -49,6 +49,9 @@ export const PERMISSIONS = [
   "planner.execute",
   "planner.cancel",
   "planner.replan",
+  "operations.read",
+  "operations.execute",
+  "operations.recover",
   // Google Ads vertical (Phase 9, §35). Read permissions are non-mutating;
   // `*.write` gate state-changing mutations; `campaign.plan` gates (read-only)
   // planning; `connect` gates OAuth connection provisioning. There is NO single
@@ -193,6 +196,7 @@ const READ_ONLY: readonly Permission[] = [
   "media.artifact.read",
   "mcp.federation.read",
   "planner.read",
+  "operations.read",
   "googleads.account.read",
   "googleads.campaign.read",
   "googleads.adgroup.read",
@@ -376,6 +380,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "planner.execute",
     "planner.cancel",
     "planner.replan",
+    "operations.read",
+    "operations.execute",
+    "operations.recover",
     ...GOOGLEADS_READS,
     "googleads.campaign.plan",
     "googleads.campaign.write",
