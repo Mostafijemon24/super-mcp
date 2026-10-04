@@ -131,6 +131,17 @@ export const PERMISSIONS = [
   "deployment.plan",
   "deployment.execute",
   "deployment.rollback",
+  // Secure browser substrate (Phase 16). There is no browser.admin.
+  // interact, download, and upload are withheld from OPERATOR, DEVELOPER, and VIEWER.
+  "browser.session.create",
+  "browser.session.read",
+  "browser.session.close",
+  "browser.navigate",
+  "browser.observe",
+  "browser.interact",
+  "browser.screenshot",
+  "browser.download",
+  "browser.upload",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -214,6 +225,8 @@ const READ_ONLY: readonly Permission[] = [
     "cloudflare.ssl.read",
     "cloudflare.health.read",
     "deployment.binding.read",
+    "browser.session.read",
+    "browser.observe",
   ] as const,
 ];
 
@@ -349,6 +362,15 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "deployment.plan",
     "deployment.execute",
     "deployment.rollback",
+    "browser.session.create",
+    "browser.session.read",
+    "browser.session.close",
+    "browser.navigate",
+    "browser.observe",
+    "browser.interact",
+    "browser.screenshot",
+    "browser.download",
+    "browser.upload",
   ],
   OPERATOR: [
     "organization.read",
@@ -374,6 +396,12 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     ...CLOUDFLARE_READS,
     "deployment.binding.read",
     "deployment.plan",
+    "browser.session.create",
+    "browser.session.read",
+    "browser.session.close",
+    "browser.navigate",
+    "browser.observe",
+    "browser.screenshot",
   ],
   DEVELOPER: [
     "organization.read",
@@ -403,6 +431,12 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "cloudflare.connect",
     "deployment.binding.read",
     "deployment.plan",
+    "browser.session.create",
+    "browser.session.read",
+    "browser.session.close",
+    "browser.navigate",
+    "browser.observe",
+    "browser.screenshot",
   ],
   VIEWER: READ_ONLY,
 };

@@ -19,6 +19,7 @@
     "@super-mcp/authorization": "workspace:*",
     "@super-mcp/connections": "workspace:*",
     "@super-mcp/aws": "workspace:*",
+    "@super-mcp/browser": "workspace:*",
     "@super-mcp/cloudflare": "workspace:*",
     "@super-mcp/core": "workspace:*",
     "@super-mcp/deployment": "workspace:*",

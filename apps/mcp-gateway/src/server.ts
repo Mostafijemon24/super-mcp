@@ -11,6 +11,7 @@ import { buildGitHubVertical, isGitHubConfigured, type GitHubVertical } from "./
 import { buildAwsVertical, isAwsConfigured, type AwsVertical } from "./aws.js";
 import { buildCloudflareVertical, isCloudflareConfigured } from "./cloudflare.js";
 import { buildDeploymentVertical } from "./deployment.js";
+import { buildBrowserVertical, isBrowserConfigured } from "./browser.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -34,6 +35,7 @@ const awsConfigured = isAwsConfigured();
 let githubVertical: GitHubVertical | undefined;
 let awsVertical: AwsVertical | undefined;
 const cloudflareConfigured = isCloudflareConfigured();
+const browserConfigured = isBrowserConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -46,7 +48,7 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured) {
+} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -146,6 +148,16 @@ if (githubVertical && awsVertical && base) {
 } else {
   logger.warn(
     "ECS deployment execution NOT enabled. Live GitHub and AWS credentials are both required. No deployment was simulated.",
+  );
+}
+
+if (browserConfigured && base) {
+  const browser = buildBrowserVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, { browser: { service: browser.service } });
+  logger.info("Browser vertical enabled (ephemeral Chromium contexts; origins come from server policy)");
+} else {
+  logger.warn(
+    "LIVE BROWSER AUTOMATION CREDENTIALS NOT CONFIGURED — browser vertical NOT enabled. No browser session was started.",
   );
 }
 

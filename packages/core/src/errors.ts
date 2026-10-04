@@ -33,6 +33,22 @@ export type ErrorCode =
   | "ROLLBACK_NOT_AVAILABLE"
   | "RECOVERY_IN_PROGRESS"
   | "RECOVERY_FAILED"
+  | "BROWSER_SESSION_REQUIRED"
+  | "BROWSER_SESSION_EXPIRED"
+  | "BROWSER_SESSION_CLOSED"
+  | "BROWSER_POLICY_BLOCKED"
+  | "BROWSER_ORIGIN_BLOCKED"
+  | "BROWSER_NAVIGATION_BLOCKED"
+  | "BROWSER_SSRF_BLOCKED"
+  | "BROWSER_PERMISSION_BLOCKED"
+  | "BROWSER_ACTION_BLOCKED"
+  | "BROWSER_DOWNLOAD_BLOCKED"
+  | "BROWSER_UPLOAD_BLOCKED"
+  | "BROWSER_RESOURCE_LIMIT"
+  | "BROWSER_ACTION_TIMEOUT"
+  | "BROWSER_HUMAN_ACTION_REQUIRED"
+  | "BROWSER_VERIFICATION_FAILED"
+  | "BROWSER_UNAVAILABLE"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -111,8 +127,30 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 400;
     case "VERIFICATION_FAILED":
     case "RECOVERY_FAILED":
+    case "BROWSER_VERIFICATION_FAILED":
     case "INTERNAL":
       return 500;
+    case "BROWSER_SESSION_REQUIRED":
+    case "BROWSER_SESSION_EXPIRED":
+    case "BROWSER_SESSION_CLOSED":
+      return 409;
+    case "BROWSER_POLICY_BLOCKED":
+    case "BROWSER_ORIGIN_BLOCKED":
+    case "BROWSER_NAVIGATION_BLOCKED":
+    case "BROWSER_SSRF_BLOCKED":
+    case "BROWSER_PERMISSION_BLOCKED":
+    case "BROWSER_ACTION_BLOCKED":
+    case "BROWSER_DOWNLOAD_BLOCKED":
+    case "BROWSER_UPLOAD_BLOCKED":
+      return 403;
+    case "BROWSER_RESOURCE_LIMIT":
+      return 429;
+    case "BROWSER_ACTION_TIMEOUT":
+      return 504;
+    case "BROWSER_HUMAN_ACTION_REQUIRED":
+      return 428;
+    case "BROWSER_UNAVAILABLE":
+      return 503;
   }
 }
 
@@ -173,6 +211,38 @@ export const Errors = {
     new AppError("RECOVERY_IN_PROGRESS", message, { details }),
   recoveryFailed: (message: string, details?: Record<string, unknown>) =>
     new AppError("RECOVERY_FAILED", message, { details }),
+  browserSessionRequired: (message = "Browser session required", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_SESSION_REQUIRED", message, { details }),
+  browserSessionExpired: (message = "Browser session expired", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_SESSION_EXPIRED", message, { details }),
+  browserSessionClosed: (message = "Browser session closed", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_SESSION_CLOSED", message, { details }),
+  browserPolicyBlocked: (message: string, details?: Record<string, unknown>) =>
+    new AppError("BROWSER_POLICY_BLOCKED", message, { details }),
+  browserOriginBlocked: (message = "Origin is not allowed", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_ORIGIN_BLOCKED", message, { details }),
+  browserNavigationBlocked: (message = "Navigation blocked", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_NAVIGATION_BLOCKED", message, { details }),
+  browserSsrfBlocked: (message = "Navigation target is not a public address", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_SSRF_BLOCKED", message, { details }),
+  browserPermissionBlocked: (message = "Browser permission denied", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_PERMISSION_BLOCKED", message, { details }),
+  browserActionBlocked: (message: string, details?: Record<string, unknown>) =>
+    new AppError("BROWSER_ACTION_BLOCKED", message, { details }),
+  browserDownloadBlocked: (message = "Download blocked", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_DOWNLOAD_BLOCKED", message, { details }),
+  browserUploadBlocked: (message = "Upload blocked", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_UPLOAD_BLOCKED", message, { details }),
+  browserResourceLimit: (message: string, details?: Record<string, unknown>) =>
+    new AppError("BROWSER_RESOURCE_LIMIT", message, { details }),
+  browserActionTimeout: (message = "Browser action timed out", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_ACTION_TIMEOUT", message, { details }),
+  browserHumanActionRequired: (message = "Human action required", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_HUMAN_ACTION_REQUIRED", message, { details }),
+  browserVerificationFailed: (message: string, details?: Record<string, unknown>) =>
+    new AppError("BROWSER_VERIFICATION_FAILED", message, { details }),
+  browserUnavailable: (message = "Browser runtime unavailable", details?: Record<string, unknown>) =>
+    new AppError("BROWSER_UNAVAILABLE", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;
