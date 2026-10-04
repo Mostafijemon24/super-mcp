@@ -310,7 +310,7 @@ export class PlannerService {
       return [];
     }
     const pick = (purpose: string): CapabilityNode => {
-      const resolved = resolvePurpose(graph.nodes, purpose, this.policy.allowBrowserFallback);
+      const resolved = resolvePurpose(graph.nodes, purpose, this.policy.allowBrowserFallback, this.policy.allowEquivalentFallback);
       if (resolved.blockedAuth) throw Errors.forbidden("Missing capability permission cannot be bypassed");
       if (!resolved.node) throw Errors.capabilityUnavailable(`No capability is available for ${purpose}`);
       return resolved.node;

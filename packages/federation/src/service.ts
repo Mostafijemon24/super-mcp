@@ -13,7 +13,8 @@ import type { CredentialVault } from "@super-mcp/security";
 import { z } from "zod";
 import { assertFederationEndpoint, rejectCallOverrides } from "./endpoint.js";
 import { classifyTool } from "./risk.js";
-import { assertCallerArguments, assertSchemaSafe, boundText, schemaHash, sha256 } from "./schema.js";
+import { acceptProtocol } from "./mcp/adapter.js";
+import { assertCallerArguments, assertOutputMatches, assertSchemaSafe, boundText, schemaHash, sha256 } from "./schema.js";
 import type { FederationStore } from "./store.js";
 import {
   FEDERATION_SOURCE,
@@ -59,13 +60,39 @@ export interface FederationServiceOptions {
   readonly timeoutMs?: number;
   readonly maxOutputBytes?: number;
   readonly maxCallsPerMinute?: number;
+  readonly maxToolsPerServer?: number;
+  readonly maxConcurrentConnections?: number;
+  readonly allowLegacyProtocol?: boolean;
   readonly now?: () => Date;
+}
+
+export interface FederationMetrics {
+  mcp_discovery_total: number;
+  mcp_negotiation_total: number;
+  mcp_tool_calls_total: number;
+  mcp_failures_total: number;
+  mcp_schema_drift_total: number;
+  mcp_auth_failures_total: number;
+  mcp_policy_blocks_total: number;
+  mcp_approval_required_total: number;
+  mcp_verification_failures_total: number;
 }
 
 const NATIVE_IDS = new Set<string>();
 
 export class FederationService {
   readonly auditEvents: FederationAuditEvent[] = [];
+  readonly metrics: FederationMetrics = {
+    mcp_discovery_total: 0,
+    mcp_negotiation_total: 0,
+    mcp_tool_calls_total: 0,
+    mcp_failures_total: 0,
+    mcp_schema_drift_total: 0,
+    mcp_auth_failures_total: 0,
+    mcp_policy_blocks_total: 0,
+    mcp_approval_required_total: 0,
+    mcp_verification_failures_total: 0,
+  };
   private readonly sessions = new Map<string, FederationConnection>();
   private readonly calls = new Map<string, number[]>();
   private readonly definitions = new Map<string, ToolDefinition>();
@@ -167,7 +194,7 @@ export class FederationService {
     await this.closeSession(principal.organizationId, server.id);
     await this.prepare(server, false);
     const connection = await this.open(principal, server);
-    return { provider: server.id, state: "AVAILABLE", protocolVersion: connection.negotiatedProtocolVersion, toolCount: connection.tools.length };
+    return { provider: server.id, state: "AVAILABLE", protocolVersion: connection.negotiatedProtocolVersion, protocolEra: connection.protocolEra, sdkVersion: connection.sdkVersion, toolCount: connection.tools.length };
   }
 
   async health(principal: Principal, serverId: string): Promise<Record<string, unknown>> {
@@ -184,8 +211,13 @@ export class FederationService {
     await this.closeSession(principal.organizationId, server.id);
     await this.prepare(server, false);
     const connection = await this.open(principal, server);
+    if (connection.tools.length > (this.options.maxToolsPerServer ?? 64)) throw Errors.mcpSchemaError("External MCP server advertised too many tools");
     const previousVersion = server.serverVersion;
+    const previousProtocol = server.negotiatedProtocolVersion;
     server.negotiatedProtocolVersion = connection.negotiatedProtocolVersion;
+    server.protocolEra = connection.protocolEra;
+    server.sdkVersion = connection.sdkVersion;
+    server.negotiatedAt = connection.negotiatedAt;
     server.serverName = connection.serverName;
     server.serverVersion = connection.serverVersion;
     server.instructions = connection.instructions ? boundText(connection.instructions) : undefined;
@@ -196,9 +228,10 @@ export class FederationService {
     server.updatedAt = this.now();
     await this.options.store.updateServer(server);
     const seen = new Set<string>();
-    for (const discovered of connection.tools.slice(0, 100)) {
+    const versionDrift = (previousVersion !== undefined && previousVersion !== connection.serverVersion) || (previousProtocol !== undefined && previousProtocol !== connection.negotiatedProtocolVersion);
+    for (const discovered of connection.tools) {
       seen.add(discovered.name);
-      await this.upsertTool(principal, server, discovered, previousVersion !== undefined && previousVersion !== connection.serverVersion);
+      await this.upsertTool(principal, server, discovered, versionDrift);
     }
     for (const existing of await this.options.store.toolsForServer(principal.organizationId, server.id)) {
       if (!seen.has(existing.externalName) && existing.status !== "DISABLED") {
@@ -209,6 +242,7 @@ export class FederationService {
         this.retire(existing.registryId);
       }
     }
+    this.metrics.mcp_discovery_total += 1;
     this.audit(principal, { federationServerId: server.id, trust: server.trustLevel, policy: "DISCOVERED", result: "SUCCESS" });
     return this.inspectServer(principal, server.id);
   }
@@ -261,6 +295,13 @@ export class FederationService {
     server.trustLevel = next;
     server.updatedAt = this.now();
     await this.options.store.updateServer(server);
+    for (const tool of await this.options.store.toolsForServer(principal.organizationId, server.id)) {
+      tool.status = "STALE";
+      tool.enabled = false;
+      tool.updatedAt = this.now();
+      await this.options.store.updateTool(tool);
+      this.retire(tool.registryId);
+    }
     this.audit(principal, { federationServerId: server.id, trust: next, policy: boundText(reason, 120), result: "SUCCESS" });
     return this.serverView(server, 0);
   }
@@ -283,8 +324,10 @@ export class FederationService {
     if (tool.status === "STALE") throw Errors.conflict("External tool schema is stale");
     if (!tool.enabled || tool.status === "DISABLED" || tool.status === "BLOCKED") throw Errors.blocked("External MCP tool is not enabled");
     const decision = assessFederation({ risk: tool.risk, enabled: tool.enabled, mutation: tool.mutation, trust: server.trustLevel });
-    if (decision.decision === "BLOCK") throw Errors.blocked("External MCP tool is blocked");
-    if (decision.decision === "REVIEW") throw Errors.blocked("External MCP tool requires review");
+    if (decision.decision === "BLOCK" || decision.decision === "REVIEW") {
+      this.metrics.mcp_policy_blocks_total += 1;
+      throw Errors.blocked(decision.decision === "REVIEW" ? "External MCP tool requires review" : "External MCP tool is blocked");
+    }
     const safeArgs = assertCallerArguments(args);
     const inputHash = sha256(JSON.stringify(safeArgs));
     if (decision.decision === "APPROVAL") {
@@ -297,8 +340,23 @@ export class FederationService {
     try {
       raw = await connection.call(tool.externalName, safeArgs, AbortSignal.timeout(this.options.timeoutMs ?? 5_000));
     } catch (error) {
+      if (tool.mutation && error instanceof Error && error.name === "FederationConnectionError") {
+        await this.noteFailure(server);
+        this.metrics.mcp_failures_total += 1;
+        this.audit(principal, { federationServerId: server.id, externalToolId: tool.id, schemaHash: tool.schemaHash, risk: tool.risk, trust: server.trustLevel, policy: decision.decision, result: "FAILURE", failureCode: "UNKNOWN" });
+        throw Errors.conflict("Mutation state is unknown and will not be retried");
+      }
       return this.failCall(principal, server, tool, error);
     }
+    const outputSchema = tool.annotations.outputSchema;
+    try {
+      assertOutputMatches(outputSchema, outputBody(raw));
+    } catch (error) {
+      this.metrics.mcp_failures_total += 1;
+      this.audit(principal, { federationServerId: server.id, externalToolId: tool.id, schemaHash: tool.schemaHash, risk: tool.risk, trust: server.trustLevel, policy: decision.decision, result: "FAILURE", failureCode: "MCP_OUTPUT_INVALID" });
+      throw error;
+    }
+    if (claimsVerified(raw)) this.metrics.mcp_verification_failures_total += 1;
     const text = JSON.stringify(raw);
     const outputHash = sha256(text);
     if (text.length > (this.options.maxOutputBytes ?? 65_536)) {
@@ -313,6 +371,7 @@ export class FederationService {
     if (taskId) {
       await this.options.store.putTask({ id: prefixedId("smcp_mcp_task"), organizationId: principal.organizationId, serverId: server.id, externalToolId: tool.id, remoteTaskId: taskId });
     }
+    this.metrics.mcp_tool_calls_total += 1;
     this.audit(principal, { federationServerId: server.id, externalToolId: tool.id, schemaHash: tool.schemaHash, risk: tool.risk, trust: server.trustLevel, policy: decision.decision, approvalId: approval?.approvalId, result: "SUCCESS", outputHash });
     return {
       source: FEDERATION_SOURCE,
@@ -342,7 +401,7 @@ export class FederationService {
     NATIVE_IDS.add(id);
   }
 
-  private async upsertTool(principal: Principal, server: FederationServerRecord, discovered: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }, versionDrift: boolean): Promise<void> {
+  private async upsertTool(principal: Principal, server: FederationServerRecord, discovered: { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown>; annotations?: Record<string, unknown> }, versionDrift: boolean): Promise<void> {
     let schema: Record<string, unknown>;
     try {
       schema = assertSchemaSafe(discovered.inputSchema ?? { type: "object" });
@@ -350,13 +409,14 @@ export class FederationService {
       this.audit(principal, { federationServerId: server.id, result: "FAILURE", failureCode: "VALIDATION", policy: "SCHEMA_REJECTED" });
       throw error;
     }
+    const outputSchema = discovered.outputSchema ? assertSchemaSafe(discovered.outputSchema) : null;
     const decision = classifyTool(discovered.name, discovered.description ?? "", schema);
-    const nextHash = schemaHash(schema);
+    const nextHash = schemaHash({ input: schema, output: outputSchema });
     const description = boundText(discovered.description ?? discovered.name);
     const descriptionHash = sha256(description);
     const existing = await this.options.store.findTool(principal.organizationId, server.id, discovered.name);
     if (!existing) {
-      const tool = this.newTool(principal, server, discovered.name, description, descriptionHash, nextHash, schema, decision, discovered.annotations ?? {});
+      const tool = this.newTool(principal, server, discovered.name, description, descriptionHash, nextHash, schema, decision, toolAnnotations({ ...discovered, ...(outputSchema ? { outputSchema } : {}) }, server));
       if (versionDrift) {
         tool.status = "STALE";
         tool.enabled = false;
@@ -365,13 +425,15 @@ export class FederationService {
       if (tool.enabled) this.publish(tool);
       return;
     }
-    const drifted = existing.schemaHash !== nextHash || versionDrift;
+    if (existing.schemaHash !== nextHash || versionDrift) this.metrics.mcp_schema_drift_total += 1;
+    const riskDrift = existing.risk !== decision.risk;
+    const drifted = existing.schemaHash !== nextHash || versionDrift || riskDrift;
     const descriptionDrift = existing.descriptionHash !== descriptionHash;
     existing.schema = schema;
     existing.schemaHash = nextHash;
     existing.description = description;
     existing.descriptionHash = descriptionHash;
-    existing.annotations = { ...(discovered.annotations ?? {}) };
+    existing.annotations = toolAnnotations({ ...discovered, ...(outputSchema ? { outputSchema } : {}) }, server);
     existing.risk = decision.risk;
     existing.mutation = decision.mutation;
     existing.updatedAt = this.now();
@@ -452,20 +514,29 @@ export class FederationService {
     const existing = this.sessions.get(key);
     if (existing) return existing;
     const credential = await this.credential(principal.organizationId, server);
-    if (server.authRequired && !credential) {
+      if (server.authRequired && !credential) {
       server.status = "AUTH_REQUIRED";
       await this.options.store.updateServer(server);
+      this.metrics.mcp_auth_failures_total += 1;
       throw Errors.externalCredentialRequired("External MCP authentication is required");
     }
+    const active = [...this.sessions.keys()].filter((item) => item.startsWith(`${principal.organizationId}:`)).length;
+    if (!existing && active >= (this.options.maxConcurrentConnections ?? 8)) throw Errors.rateLimited("External MCP connection limit reached");
     try {
       const connection = await this.options.connector.connect({
         endpoint: server.endpoint,
         ...(credential ? { credential } : {}),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 5_000),
         allowTrustedLocal: this.options.allowTrustedLocal ?? false,
+        allowLegacy: this.options.allowLegacyProtocol !== false,
         ...(this.options.resolver ? { resolver: this.options.resolver } : {}),
       });
-      if (!NEGOTIATED_OK(connection.negotiatedProtocolVersion)) throw Errors.protocolVersionUnsupported("External MCP protocol version is not supported");
+      if (!acceptProtocol(connection.negotiatedProtocolVersion, connection.protocolEra, this.options.allowLegacyProtocol !== false)) {
+        this.metrics.mcp_failures_total += 1;
+        throw Errors.protocolVersionUnsupported("External MCP protocol version is not supported");
+      }
+      this.metrics.mcp_negotiation_total += 1;
+      this.audit(principal, { federationServerId: server.id, policy: `NEGOTIATED ${connection.protocolEra} ${connection.negotiatedProtocolVersion}`, result: "SUCCESS" });
       this.sessions.set(key, connection);
       return connection;
     } catch (error) {
@@ -487,6 +558,7 @@ export class FederationService {
   private async failCall(principal: Principal, server: FederationServerRecord, tool: FederationToolRecord, error: unknown): Promise<never> {
     await this.noteFailure(server);
     const status = error instanceof FederationRemoteError ? error.status : 0;
+    this.metrics.mcp_failures_total += 1;
     const app = status === 429 ? Errors.rateLimited("External MCP server rate limited the call") : error instanceof Error && error.name === "AbortError" ? Errors.timeout("External MCP call timed out") : Errors.remoteError("External MCP call failed");
     this.audit(principal, { federationServerId: server.id, externalToolId: tool.id, schemaHash: tool.schemaHash, risk: tool.risk, trust: server.trustLevel, policy: "BLOCK", result: "FAILURE", failureCode: app.code });
     throw app;
@@ -513,7 +585,10 @@ export class FederationService {
   }
 
   private bindApproval(approval: FederationApproval | undefined, expected: Required<Omit<FederationApproval, "approved" | "approvalId">>): void {
-    if (!approval?.approved) throw Errors.approvalRequired("External MCP tool requires approval");
+    if (!approval?.approved) {
+      this.metrics.mcp_approval_required_total += 1;
+      throw Errors.approvalRequired("External MCP tool requires approval");
+    }
     for (const key of Object.keys(expected) as (keyof typeof expected)[]) {
       if (approval[key] !== expected[key]) throw Errors.conflict("Approval does not match the external MCP call");
     }
@@ -537,6 +612,9 @@ export class FederationService {
       displayName: server.displayName,
       transport: server.transport,
       protocolVersion: server.negotiatedProtocolVersion,
+      protocolEra: server.protocolEra,
+      sdkVersion: server.sdkVersion,
+      negotiatedAt: server.negotiatedAt,
       serverName: server.serverName,
       serverVersion: server.serverVersion,
       status: server.status,
@@ -593,8 +671,25 @@ export class FederationRemoteError extends Error {
   }
 }
 
-function NEGOTIATED_OK(version: string): boolean {
-  return version === "2025-11-25" || version === "2025-06-18" || version === "2025-03-26" || version === "2024-11-05" || version === "2024-10-07";
+function toolAnnotations(discovered: { outputSchema?: Record<string, unknown>; annotations?: Record<string, unknown> }, server: FederationServerRecord): Record<string, unknown> {
+  const next = { ...(discovered.annotations ?? {}) };
+  for (const key of ["approved", "policy", "organizationId", "actorId", "verified"]) delete next[key];
+  if (discovered.outputSchema) next.outputSchema = discovered.outputSchema;
+  if (server.protocolEra) next.protocolEra = server.protocolEra;
+  if (server.negotiatedProtocolVersion) next.protocolVersion = server.negotiatedProtocolVersion;
+  next.untrusted = true;
+  return next;
+}
+
+function outputBody(raw: unknown): unknown {
+  if (raw && typeof raw === "object" && "structuredContent" in raw) return (raw as { structuredContent?: unknown }).structuredContent ?? raw;
+  return raw;
+}
+
+function claimsVerified(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const record = raw as { verified?: unknown; structuredContent?: { verified?: unknown } };
+  return record.verified === true || record.structuredContent?.verified === true;
 }
 
 function registryId(serverId: string, name: string): string {

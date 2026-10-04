@@ -37,6 +37,7 @@ export interface CapabilityAnnotation {
   readonly trust?: string;
   readonly schemaHash?: string;
   readonly federationServerId?: string;
+  readonly protocolEra?: "MODERN" | "LEGACY";
   readonly costMinor?: number | "UNKNOWN";
   readonly blocked?: boolean;
   readonly stale?: boolean;
@@ -61,6 +62,7 @@ export interface CapabilityNode {
   readonly purpose: string;
   readonly schemaHash: string;
   readonly federationServerId?: string;
+  readonly protocolEra?: "MODERN" | "LEGACY";
   readonly trust?: string;
   readonly resourceKey?: string;
   readonly mutation: boolean;

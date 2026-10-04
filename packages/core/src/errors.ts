@@ -74,6 +74,14 @@ export type ErrorCode =
   | "PLAN_TOO_COMPLEX"
   | "PLANNER_LOOP_DETECTED"
   | "PLANNER_UNAVAILABLE"
+  | "MCP_PROTOCOL_ERROR"
+  | "MCP_CONNECTION_ERROR"
+  | "MCP_AUTH_ERROR"
+  | "MCP_TIMEOUT"
+  | "MCP_SCHEMA_ERROR"
+  | "MCP_OUTPUT_INVALID"
+  | "MCP_SERVER_ERROR"
+  | "MCP_UNSUPPORTED"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -213,6 +221,19 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 403;
     case "PLAN_EXECUTION_FAILED":
       return 500;
+    case "MCP_AUTH_ERROR":
+      return 401;
+    case "MCP_SCHEMA_ERROR":
+    case "MCP_OUTPUT_INVALID":
+      return 422;
+    case "MCP_TIMEOUT":
+      return 504;
+    case "MCP_PROTOCOL_ERROR":
+    case "MCP_CONNECTION_ERROR":
+    case "MCP_SERVER_ERROR":
+      return 502;
+    case "MCP_UNSUPPORTED":
+      return 505;
   }
 }
 
@@ -355,6 +376,22 @@ export const Errors = {
     new AppError("PLANNER_LOOP_DETECTED", message, { details }),
   plannerUnavailable: (message = "Planner model is not available", details?: Record<string, unknown>) =>
     new AppError("PLANNER_UNAVAILABLE", message, { details }),
+  mcpProtocolError: (message = "External MCP protocol error", details?: Record<string, unknown>) =>
+    new AppError("MCP_PROTOCOL_ERROR", message, { details }),
+  mcpConnectionError: (message = "External MCP connection failed", details?: Record<string, unknown>) =>
+    new AppError("MCP_CONNECTION_ERROR", message, { details }),
+  mcpAuthError: (message = "External MCP authentication failed", details?: Record<string, unknown>) =>
+    new AppError("MCP_AUTH_ERROR", message, { details }),
+  mcpTimeout: (message = "External MCP call timed out", details?: Record<string, unknown>) =>
+    new AppError("MCP_TIMEOUT", message, { details }),
+  mcpSchemaError: (message = "External MCP schema was rejected", details?: Record<string, unknown>) =>
+    new AppError("MCP_SCHEMA_ERROR", message, { details }),
+  mcpOutputInvalid: (message = "External MCP output does not match the schema", details?: Record<string, unknown>) =>
+    new AppError("MCP_OUTPUT_INVALID", message, { details }),
+  mcpServerError: (message = "External MCP server failed", details?: Record<string, unknown>) =>
+    new AppError("MCP_SERVER_ERROR", message, { details }),
+  mcpUnsupported: (message = "External MCP protocol is not supported", details?: Record<string, unknown>) =>
+    new AppError("MCP_UNSUPPORTED", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;

@@ -57,6 +57,7 @@ export function buildCapabilityGraph(input: {
         purpose: note.purpose ?? tool.id,
         schemaHash,
         ...(note.federationServerId ? { federationServerId: note.federationServerId } : {}),
+        ...(note.protocolEra ? { protocolEra: note.protocolEra } : {}),
         ...(note.trust ? { trust: note.trust } : source === "EXTERNAL_MCP" ? { trust: "UNTRUSTED" } : {}),
         ...(note.resourceKey ? { resourceKey: note.resourceKey } : {}),
         mutation,
@@ -72,6 +73,7 @@ export function resolvePurpose(
   nodes: readonly CapabilityNode[],
   purpose: string,
   allowBrowserFallback: boolean,
+  allowEquivalentFallback = false,
 ): { node?: CapabilityNode; blockedAuth: boolean } {
   const related = nodes.filter((node) => node.purpose === purpose || node.capabilityId === purpose);
   const native = related.find((node) => node.source !== "EXTERNAL_MCP" && node.source !== "BROWSER");
@@ -81,6 +83,7 @@ export function resolvePurpose(
   if (!best) return { blockedAuth: false };
   if (best.source === "BROWSER" && native) return { blockedAuth: native.availability === "UNAUTHORIZED" };
   if (best.source === "BROWSER" && !allowBrowserFallback) return { blockedAuth: false };
+  if (best.source === "EXTERNAL_MCP" && native && !native.selectable && !allowEquivalentFallback) return { blockedAuth: false };
   if (native?.selectable && best.source === "EXTERNAL_MCP") return { node: native, blockedAuth: false };
   return { node: best, blockedAuth: false };
 }

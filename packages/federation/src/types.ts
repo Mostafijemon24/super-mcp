@@ -1,4 +1,6 @@
 export const FEDERATION_SOURCE = "EXTERNAL_MCP" as const;
+export const PROTOCOL_ERAS = ["MODERN", "LEGACY"] as const;
+export type ProtocolEra = (typeof PROTOCOL_ERAS)[number];
 
 export const TRUST_LEVELS = ["UNTRUSTED", "REVIEWED", "TRUSTED"] as const;
 export type TrustLevel = (typeof TRUST_LEVELS)[number];
@@ -26,6 +28,9 @@ export interface FederationServerRecord {
   endpoint: string;
   transport: "streamable-http";
   negotiatedProtocolVersion?: string;
+  protocolEra?: ProtocolEra;
+  sdkVersion?: string;
+  negotiatedAt?: string;
   serverName?: string;
   serverVersion?: string;
   instructions?: string;
@@ -83,11 +88,16 @@ export interface DiscoveredTool {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
   readonly annotations?: Record<string, unknown>;
 }
 
 export interface FederationConnection {
   readonly negotiatedProtocolVersion: string;
+  readonly protocolEra: ProtocolEra;
+  readonly sdkVersion: string;
+  readonly transport: "streamable-http";
+  readonly negotiatedAt: string;
   readonly serverName: string;
   readonly serverVersion: string;
   readonly instructions?: string;
@@ -102,6 +112,7 @@ export interface FederationConnector {
     readonly credential?: string;
     readonly signal: AbortSignal;
     readonly allowTrustedLocal: boolean;
+    readonly allowLegacy: boolean;
     readonly resolver?: (hostname: string) => Promise<string[]>;
   }): Promise<FederationConnection>;
   oauthMetadata?(endpoint: string): Promise<{ readonly issuer: string; readonly scopes?: readonly string[] } | undefined>;

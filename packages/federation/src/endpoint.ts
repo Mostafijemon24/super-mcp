@@ -1,6 +1,36 @@
 import { Errors } from "@super-mcp/core";
 import { assertSafeUrl, type SafeUrlOptions } from "@super-mcp/security";
 
+const MAX_RESPONSE_BYTES = 65_536;
+
+/**
+ * Fetch wrapper for Streamable HTTP. Every request and redirect is SSRF-checked.
+ * TLS verification is left at the platform default. Callers cannot disable it.
+ */
+export function guardedFetch(options: {
+  readonly allowTrustedLocal: boolean;
+  readonly resolver?: (hostname: string) => Promise<string[]>;
+  readonly maxBytes?: number;
+  readonly fetchImpl?: typeof fetch;
+}): typeof fetch {
+  const inner = options.fetchImpl ?? fetch;
+  const wrapped: typeof fetch = async (input, init) => {
+    const current = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    await assertFederationEndpoint(current.toString(), options);
+    const response = await inner(current, { ...init, redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) throw Errors.blocked("Federation redirect is incomplete");
+      const target = await assertFederationRedirect(current, location, options);
+      return inner(target, { ...init, redirect: "manual" });
+    }
+    const length = Number(response.headers.get("content-length") ?? 0);
+    if (length > (options.maxBytes ?? MAX_RESPONSE_BYTES)) throw Errors.validation("External MCP response is too large");
+    return response;
+  };
+  return wrapped;
+}
+
 export function rejectCallOverrides(input: Record<string, unknown>): void {
   for (const key of ["endpoint", "baseUrl", "host", "port", "proxy", "command", "url"]) {
     if (input[key] !== undefined) throw Errors.blocked("Federation endpoint, proxy, and command overrides are not accepted");

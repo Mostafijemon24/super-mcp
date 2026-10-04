@@ -13,8 +13,8 @@ export class PgFederationStore implements FederationStore {
         id, organization_id, display_name, endpoint, transport, negotiated_protocol_version, server_name,
         server_version, instructions, fingerprint, trust_level, status, enabled, trusted_issuer,
         granted_scopes, required_scopes, credential_ref, auth_required, credential_expired, circuit,
-        failure_count, circuit_opened_at, created_at, updated_at, last_discovered_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+        failure_count, circuit_opened_at, created_at, updated_at, last_discovered_at, protocol_era, sdk_version, negotiated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
       serverParams(server),
     ));
   }
@@ -24,14 +24,15 @@ export class PgFederationStore implements FederationStore {
       `UPDATE mcp_federation_servers SET
         negotiated_protocol_version=$3, server_name=$4, server_version=$5, instructions=$6, trust_level=$7,
         status=$8, enabled=$9, granted_scopes=$10, required_scopes=$11, credential_ref=$12, auth_required=$13,
-        credential_expired=$14, circuit=$15, failure_count=$16, circuit_opened_at=$17, updated_at=$18, last_discovered_at=$19
+        credential_expired=$14, circuit=$15, failure_count=$16, circuit_opened_at=$17, updated_at=$18, last_discovered_at=$19,
+        protocol_era=$20, sdk_version=$21, negotiated_at=$22
        WHERE id=$1 AND organization_id=$2 RETURNING id`,
       [
         server.id, server.organizationId, server.negotiatedProtocolVersion ?? null, server.serverName ?? null,
         server.serverVersion ?? null, server.instructions ?? null, server.trustLevel, server.status, server.enabled,
         [...server.grantedScopes], [...server.requiredScopes], server.credentialRef ?? null, Boolean(server.authRequired),
         Boolean(server.credentialExpired), server.circuit, server.failureCount, server.circuitOpenedAt ?? null,
-        server.updatedAt, server.lastDiscoveredAt ?? null,
+        server.updatedAt, server.lastDiscoveredAt ?? null, server.protocolEra ?? null, server.sdkVersion ?? null, server.negotiatedAt ?? null,
       ],
     ));
     if (rows.length === 0) throw Errors.notFound("External MCP server not found");
@@ -130,6 +131,9 @@ interface ServerRow {
   created_at: Date | string;
   updated_at: Date | string;
   last_discovered_at: Date | string | null;
+  protocol_era: "MODERN" | "LEGACY" | null;
+  sdk_version: string | null;
+  negotiated_at: Date | string | null;
 }
 
 interface ToolRow {
@@ -160,6 +164,7 @@ function serverParams(server: FederationServerRecord): unknown[] {
     server.trustedIssuer ?? null, [...server.grantedScopes], [...server.requiredScopes], server.credentialRef ?? null,
     Boolean(server.authRequired), Boolean(server.credentialExpired), server.circuit, server.failureCount,
     server.circuitOpenedAt ?? null, server.createdAt, server.updatedAt, server.lastDiscoveredAt ?? null,
+    server.protocolEra ?? null, server.sdkVersion ?? null, server.negotiatedAt ?? null,
   ];
 }
 
@@ -198,6 +203,9 @@ function toServer(row: ServerRow): FederationServerRecord {
     createdAt: stamp(row.created_at),
     updatedAt: stamp(row.updated_at),
     ...(row.last_discovered_at ? { lastDiscoveredAt: stamp(row.last_discovered_at) } : {}),
+    ...(row.protocol_era ? { protocolEra: row.protocol_era } : {}),
+    ...(row.sdk_version ? { sdkVersion: row.sdk_version } : {}),
+    ...(row.negotiated_at ? { negotiatedAt: stamp(row.negotiated_at) } : {}),
   };
 }
 

@@ -64,6 +64,21 @@ export function schemaHash(schema: unknown): string {
   return sha256(canonical(schema));
 }
 
+/** Structural check for a discovered output schema. External output stays untrusted either way. */
+export function assertOutputMatches(schema: unknown, value: unknown): void {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return;
+  const record = schema as Record<string, unknown>;
+  if (record.type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw Errors.mcpOutputInvalid();
+    const required = Array.isArray(record.required) ? record.required.filter((item): item is string => typeof item === "string") : [];
+    const output = value as Record<string, unknown>;
+    for (const key of required) {
+      if (output[key] === undefined) throw Errors.mcpOutputInvalid();
+    }
+  }
+  if (record.type === "array" && !Array.isArray(value)) throw Errors.mcpOutputInvalid();
+}
+
 const IDENTITY_FIELDS = new Set(["organizationId", "actorId", "approvalId", "connectionId", "approved", "policy"]);
 
 export function assertCallerArguments(args: Record<string, unknown>): Record<string, unknown> {
