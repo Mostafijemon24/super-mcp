@@ -3,6 +3,8 @@ import { requireImmutableImage } from "./image.js";
 import { assertChecksAcceptable } from "./checks.js";
 import { assertTransition } from "./state.js";
 import { judgeRollout } from "./rollout.js";
+import { decideHealth, judgeRecovery, selectRollbackCandidate } from "./health.js";
+import type { DeploymentRecord } from "./types.js";
 import { ecsTaskDefinitionUpdateInput } from "@super-mcp/aws";
 import type { EcsServiceSnapshot } from "./types.js";
 
@@ -57,6 +59,77 @@ describe("deployment rules", () => {
     expect(judgeRollout(service({
       deployments: [{ taskDefinition: target, rolloutState: "FAILED" }],
     }), target)).toBe("VERIFICATION_FAILED");
+  });
+
+  it("keeps rollback states instead of collapsing them to failed", () => {
+    const target = "arn:aws:ecs:us-east-1:123456789012:task-definition/api:2";
+    const base = service();
+    expect(decideHealth({
+      service: { ...base, serviceDeployments: [{ status: "ROLLBACK_IN_PROGRESS" }] },
+      expectedTaskDefinitionArn: target,
+      expectedImageDigest: DIGEST,
+      liveImageDigest: DIGEST,
+      previous: "FAILED",
+    }).health).toBe("RECOVERING");
+    expect(decideHealth({
+      service: { ...base, serviceDeployments: [{ status: "ROLLBACK_FAILED" }] },
+      expectedTaskDefinitionArn: target,
+      expectedImageDigest: DIGEST,
+      previous: "RECOVERING",
+    }).health).toBe("FAILED");
+    expect(decideHealth({
+      service: base,
+      expectedTaskDefinitionArn: target,
+      expectedImageDigest: DIGEST,
+      liveImageDigest: DIGEST,
+      previous: "UNKNOWN",
+    }).evidence.taskDefinitionMatched).toBe(true);
+    expect(judgeRecovery({ ...base, serviceDeployments: [{ status: "ROLLBACK_SUCCESSFUL" }] }, target, true)).toBe("ROLLED_BACK");
+    expect(judgeRecovery(service({ runningCount: 0 }), target, true)).toBe("RECOVERY_FAILED");
+  });
+
+  it("selects the latest verified-good deployment for the same service", () => {
+    const binding = {
+      id: "binding",
+      organizationId: "org",
+      ecsServiceArn: "svc",
+      awsAccountId: "123456789012",
+      awsRegion: "us-east-1",
+    } as const;
+    const row = (id: string, when: string, status: DeploymentRecord["status"] = "DEPLOYED"): DeploymentRecord => ({
+      id,
+      organizationId: "org",
+      bindingId: "binding",
+      actorId: "user",
+      status,
+      operation: "DEPLOY",
+      provenance: "SUPER_MCP",
+      environment: "production",
+      commitSha: "a".repeat(40),
+      currentTaskDefinition: "old",
+      targetTaskDefinition: id,
+      targetImageDigest: DIGEST,
+      awsAccountId: binding.awsAccountId,
+      awsRegion: binding.awsRegion,
+      ecsClusterArn: "cluster",
+      ecsServiceArn: "svc",
+      idempotencyKey: id,
+      healthStatus: "HEALTHY",
+      verifiedGoodAt: when,
+      createdAt: when,
+    });
+    const chosen = selectRollbackCandidate(
+      [row("a", "2026-01-01T00:00:00.000Z"), row("b", "2026-02-01T00:00:00.000Z"), row("c", "2026-03-01T00:00:00.000Z", "VERIFICATION_FAILED")],
+      binding as unknown as Parameters<typeof selectRollbackCandidate>[1],
+      "failed",
+    );
+    expect(chosen?.id).toBe("b");
+  });
+
+  it("rejects a second rollback after recovery failed", () => {
+    expect(() => assertTransition("ROLLBACK_FAILED", "ROLLED_BACK")).toThrow(/cannot move/u);
+    expect(() => assertTransition("RECOVERY_FAILED", "ROLLED_BACK")).toThrow(/cannot move/u);
+    expect(() => assertTransition("VERIFICATION_FAILED", "DEPLOYED")).toThrow(/cannot move/u);
   });
 
   it("keeps the ECS mutation to the task definition", () => {

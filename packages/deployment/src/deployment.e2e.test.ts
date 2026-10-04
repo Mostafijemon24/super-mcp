@@ -121,6 +121,10 @@ class FakeEcs implements EcsDeploymentPort {
     if (this.mode === "missing-service") throw Errors.notFound("ECS service not found");
     return this.serviceState;
   }
+  async listServiceDeployments() {
+    this.calls += 1;
+    return this.serviceState.serviceDeployments ?? [];
+  }
   async updateTaskDefinition(_p: Principal, _c: string, _a: string, _r: string, input: { cluster: string; service: string; taskDefinition: string }) {
     this.updateCalls += 1;
     this.updates.push(input);

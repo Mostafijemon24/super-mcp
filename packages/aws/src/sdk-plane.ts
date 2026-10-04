@@ -4,10 +4,12 @@ import { DescribeInstancesCommand, EC2Client } from "@aws-sdk/client-ec2";
 import { DescribeImagesCommand, DescribeRepositoriesCommand, ECRClient } from "@aws-sdk/client-ecr";
 import {
   DescribeClustersCommand,
+  DescribeServiceDeploymentsCommand,
   DescribeServicesCommand,
   DescribeTaskDefinitionCommand,
   ECSClient,
   ListClustersCommand,
+  ListServiceDeploymentsCommand,
   ListServicesCommand,
   UpdateServiceCommand,
 } from "@aws-sdk/client-ecs";
@@ -32,6 +34,7 @@ import type {
   EcsCluster,
   EcsService,
   EcsServiceDetail,
+  EcsServiceDeployment,
   EcsTaskDefinition,
   EcsTaskDefinitionUpdate,
   HostedZone,
@@ -469,6 +472,59 @@ class SdkAwsControlPlane implements AwsControlPlane {
         ...(breaker ? { circuitBreaker: { enable: Boolean(breaker.enable), rollback: Boolean(breaker.rollback) } } : {}),
       },
       ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}),
+    };
+  }
+
+  /**
+   * One page of service-deployment history for the bound service.
+   * Status strings are kept as AWS returned them, including rollback states.
+   */
+  async listEcsServiceDeployments(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    cluster: string,
+    service: string,
+  ): Promise<AwsResult<EcsServiceDeployment[]>> {
+    const client = new ECSClient({ region: assertKnownRegion(region), credentials: this.temporary(creds), maxAttempts: 2 });
+    const listed = await this.run(() =>
+      client.send(new ListServiceDeploymentsCommand({ cluster, service, maxResults: 10 })),
+    );
+    const briefs = listed.serviceDeployments ?? [];
+    const arns = briefs.map((item) => item.serviceDeploymentArn).filter((arn): arn is string => Boolean(arn)).slice(0, 10);
+    if (arns.length === 0) {
+      return {
+        data: briefs.map((item) => ({
+          ...(item.serviceDeploymentArn ? { arn: item.serviceDeploymentArn } : {}),
+          ...(item.status ? { status: item.status } : {}),
+          ...(item.statusReason ? { statusReason: item.statusReason } : {}),
+          ...(item.targetServiceRevisionArn ? { targetServiceRevisionArn: item.targetServiceRevisionArn } : {}),
+        })),
+        ...(listed.$metadata.requestId ? { requestId: listed.$metadata.requestId } : {}),
+      };
+    }
+    const described = await this.run(() => client.send(new DescribeServiceDeploymentsCommand({ serviceDeploymentArns: arns })));
+    return {
+      data: (described.serviceDeployments ?? []).map((item) => ({
+        ...(item.serviceDeploymentArn ? { arn: item.serviceDeploymentArn } : {}),
+        ...(item.status ? { status: item.status } : {}),
+        ...(item.statusReason ? { statusReason: item.statusReason } : {}),
+        ...(item.targetServiceRevision?.arn ? { targetServiceRevisionArn: item.targetServiceRevision.arn } : {}),
+        ...(item.deploymentCircuitBreaker
+          ? {
+              circuitBreaker: {
+                ...(item.deploymentCircuitBreaker.status ? { status: item.deploymentCircuitBreaker.status } : {}),
+                ...(item.deploymentCircuitBreaker.failureCount !== undefined
+                  ? { failureCount: item.deploymentCircuitBreaker.failureCount }
+                  : {}),
+                ...(item.deploymentCircuitBreaker.threshold !== undefined
+                  ? { threshold: item.deploymentCircuitBreaker.threshold }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(item.rollback?.reason ? { rollbackReason: item.rollback.reason } : {}),
+      })),
+      ...(described.$metadata.requestId ? { requestId: described.$metadata.requestId } : {}),
     };
   }
 

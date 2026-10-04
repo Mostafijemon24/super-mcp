@@ -13,8 +13,49 @@ export const DeploymentStatus = {
   BLOCKED: "BLOCKED",
   CONFLICT: "CONFLICT",
   FAILED: "FAILED",
+  ROLLBACK_PLAN_CREATED: "ROLLBACK_PLAN_CREATED",
+  ROLLING_BACK: "ROLLING_BACK",
+  ROLLBACK_PENDING_VERIFICATION: "ROLLBACK_PENDING_VERIFICATION",
+  ROLLED_BACK: "ROLLED_BACK",
+  ROLLBACK_FAILED: "ROLLBACK_FAILED",
+  RECOVERY_FAILED: "RECOVERY_FAILED",
+  AWS_MANAGED_RECOVERY: "AWS_MANAGED_RECOVERY",
+  AWS_MANAGED_ROLLED_BACK: "AWS_MANAGED_ROLLED_BACK",
 } as const;
 export type DeploymentStatus = (typeof DeploymentStatus)[keyof typeof DeploymentStatus];
+
+export type DeploymentOperation = "DEPLOY" | "ROLLBACK";
+export type DeploymentProvenance = "SUPER_MCP" | "AWS_MANAGED";
+
+export const HealthStatus = {
+  UNKNOWN: "UNKNOWN",
+  HEALTHY: "HEALTHY",
+  DEGRADED: "DEGRADED",
+  FAILED: "FAILED",
+  RECOVERING: "RECOVERING",
+  RECOVERED: "RECOVERED",
+} as const;
+export type HealthStatus = (typeof HealthStatus)[keyof typeof HealthStatus];
+
+export interface HealthEvidence {
+  readonly deploymentState: string;
+  readonly rolloutState?: string;
+  readonly rolloutStateReason?: string;
+  readonly taskDefinitionMatched: boolean;
+  readonly imageDigestMatched: boolean;
+  readonly runningCount?: number;
+  readonly desiredCount?: number;
+  readonly pendingCount?: number;
+  readonly failedDeployment: boolean;
+  readonly circuitBreaker?: {
+    readonly enabled: boolean;
+    readonly rollbackEnabled: boolean;
+    readonly status?: string;
+    readonly failureCount?: number;
+    readonly threshold?: number;
+  };
+  readonly awsManagedRollback?: "IN_PROGRESS" | "SUCCESSFUL" | "FAILED";
+}
 
 export interface DeploymentBinding {
   readonly id: string;
@@ -52,6 +93,9 @@ export interface DeploymentRecord {
   readonly bindingId: string;
   readonly actorId: string;
   readonly status: DeploymentStatus;
+  readonly operation: DeploymentOperation;
+  readonly provenance: DeploymentProvenance;
+  readonly sourceDeploymentId?: string;
   readonly environment: DeploymentEnvironment;
   readonly commitSha: string;
   readonly workflowRunId?: string;
@@ -65,11 +109,35 @@ export interface DeploymentRecord {
   readonly approvalId?: string;
   readonly idempotencyKey: string;
   readonly verification?: DeploymentVerification;
+  readonly healthStatus: HealthStatus;
+  readonly healthEvidence?: HealthEvidence;
+  readonly healthObservedAt?: string;
+  readonly verifiedGoodAt?: string;
+  readonly invalidatedAt?: string;
+  readonly invalidationReason?: string;
+  readonly ecsRolloutState?: string;
+  readonly ecsDeploymentStatus?: string;
   readonly failureCode?: string;
   readonly failureReason?: string;
   readonly startedAt?: string;
   readonly completedAt?: string;
   readonly createdAt: string;
+}
+
+export interface RollbackApproval {
+  readonly failedDeploymentId: string;
+  readonly rollbackTargetDeploymentId: string;
+  readonly bindingId: string;
+  readonly currentTaskDefinitionArn: string;
+  readonly rollbackTaskDefinitionArn: string;
+  readonly currentImageDigest: string;
+  readonly rollbackImageDigest: string;
+  readonly awsAccountId: string;
+  readonly awsRegion: string;
+  readonly ecsClusterArn: string;
+  readonly ecsServiceArn: string;
+  readonly environment: DeploymentEnvironment;
+  readonly risk: "HIGH";
 }
 
 export interface DeploymentApproval {
@@ -98,10 +166,19 @@ export interface EcsServiceSnapshot {
   readonly deployments: readonly {
     readonly taskDefinition?: string;
     readonly rolloutState?: string;
+    readonly rolloutStateReason?: string;
     readonly status?: string;
     readonly desiredCount?: number;
     readonly runningCount?: number;
     readonly pendingCount?: number;
+  }[];
+  readonly serviceDeployments?: readonly {
+    readonly arn?: string;
+    readonly status?: string;
+    readonly statusReason?: string;
+    readonly targetServiceRevisionArn?: string;
+    readonly taskDefinition?: string;
+    readonly circuitBreaker?: { readonly status?: string; readonly failureCount?: number; readonly threshold?: number };
   }[];
   readonly circuitBreaker?: { readonly enable: boolean; readonly rollback: boolean };
 }

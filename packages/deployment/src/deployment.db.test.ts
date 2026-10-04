@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminBootstrap, ConnectionRepository, Database, migrationsDir, runMigrations } from "@super-mcp/database";
 import { PgDeploymentStore } from "./pg-store.js";
@@ -79,5 +80,23 @@ suite("Phase 14 deployment RLS", () => {
     expect(await store.renameBinding(scopeB, binding.id, "stolen", new Date().toISOString())).toBeUndefined();
     expect(await store.disableBinding(scopeB, binding.id, new Date().toISOString())).toBeUndefined();
     expect((await store.getBinding(scopeA, binding.id))?.active).toBe(true);
+    const deployment = await store.insertDeployment(scopeA, {
+      id: randomUUID(),
+      organizationId: scopeA.organizationId,
+      bindingId: binding.id,
+      actorId: scopeA.userId,
+      environment: "staging",
+      commitSha: "a".repeat(40),
+      currentTaskDefinition: "arn:aws:ecs:us-east-1:123456789012:task-definition/api:1",
+      targetTaskDefinition: "arn:aws:ecs:us-east-1:123456789012:task-definition/api:2",
+      targetImageDigest: `sha256:${"ab".repeat(32)}`,
+      awsAccountId: "123456789012",
+      awsRegion: "us-east-1",
+      ecsClusterArn: "arn:aws:ecs:us-east-1:123456789012:cluster/web",
+      ecsServiceArn: "arn:aws:ecs:us-east-1:123456789012:service/web/api",
+      idempotencyKey: randomUUID(),
+    }, new Date().toISOString());
+    expect(await store.getDeployment(scopeB, deployment.row.id)).toBeUndefined();
+    expect(await store.listVerifiedGood(scopeB, binding.id)).toEqual([]);
   });
 });

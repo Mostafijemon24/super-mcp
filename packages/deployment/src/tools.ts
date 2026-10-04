@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { Errors } from "@super-mcp/core";
 import { ToolCategory, ToolRiskLevel, ToolStatus, type ToolDefinition } from "@super-mcp/registry";
 import { AWS_PROVIDER_ID, AWS_SCOPES } from "@super-mcp/aws";
-import type { DeploymentApproval, DeploymentEnvironment } from "./types.js";
-import type { CreateBindingInput, DeploymentService, ExecuteInput, PlanInput } from "./service.js";
+import type { DeploymentApproval, DeploymentEnvironment, RollbackApproval } from "./types.js";
+import type { CreateBindingInput, DeploymentService, ExecuteInput, PlanInput, RollbackInput } from "./service.js";
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/u);
 const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/u);
@@ -33,6 +34,45 @@ const planSchema = z
   .strict();
 
 const executeSchema = planSchema.extend({ approval: approvalSchema }).strict();
+
+const rollbackApprovalSchema = z
+  .object({
+    failedDeploymentId: z.string().uuid(),
+    rollbackTargetDeploymentId: z.string().uuid(),
+    bindingId: z.string().uuid(),
+    currentTaskDefinitionArn: z.string().startsWith("arn:"),
+    rollbackTaskDefinitionArn: z.string().startsWith("arn:"),
+    currentImageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+    rollbackImageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+    awsAccountId: z.string().regex(/^\d{12}$/u),
+    awsRegion: z.string().min(1).max(32),
+    ecsClusterArn: z.string().startsWith("arn:"),
+    ecsServiceArn: z.string().startsWith("arn:"),
+    environment: z.enum(["staging", "production"]),
+    risk: z.literal("HIGH"),
+  })
+  .strict();
+
+const callerTarget = {
+  taskDefinitionArn: z.string().optional(),
+  accountId: z.string().optional(),
+  roleArn: z.string().optional(),
+  region: z.string().optional(),
+  cluster: z.string().optional(),
+  service: z.string().optional(),
+  healthUrl: z.string().optional(),
+  healthEndpoint: z.string().optional(),
+};
+
+const rollbackPlanSchema = z
+  .object({
+    deploymentId: z.string().uuid(),
+    rollbackTargetDeploymentId: z.string().uuid().optional(),
+    ...callerTarget,
+  })
+  .strict();
+
+const rollbackExecuteSchema = rollbackPlanSchema.extend({ approval: rollbackApprovalSchema }).strict();
 
 /**
  * Deployment tools. The destination is a binding id. There is no generic
@@ -208,7 +248,90 @@ export function createDeploymentTools(service: DeploymentService): ToolDefinitio
       timeoutMs: 30_000,
       handler: (input, ctx) => service.verify(ctx.principal, String(input.deploymentId)),
     },
+    {
+      ...cloud,
+      id: "deployment.health",
+      name: "Read deployment health",
+      description: "Read the stored health of one deployment. The destination is the deployment id.",
+      inputSchema: z.object({ deploymentId: z.string().uuid(), healthUrl: z.string().optional() }).strict(),
+      riskLevel: ToolRiskLevel.READ,
+      permissions: ["deployment.plan"],
+      scopes: [AWS_SCOPES.ECS_READ],
+      requiresApproval: false,
+      isIdempotent: true,
+      supportsVerification: false,
+      timeoutMs: 15_000,
+      handler: (input, ctx) => {
+        if (input.healthUrl !== undefined) {
+          throw Errors.blocked("Deployment health does not accept a caller-supplied URL");
+        }
+        return service.health(ctx.principal, String(input.deploymentId));
+      },
+    },
+    {
+      ...cloud,
+      id: "deployment.health.refresh",
+      name: "Refresh deployment health",
+      description: "Re-read the bound ECS service and persist health evidence. Does not change the service.",
+      inputSchema: z.object({ deploymentId: z.string().uuid() }).strict(),
+      riskLevel: ToolRiskLevel.READ,
+      permissions: ["deployment.plan"],
+      scopes: [AWS_SCOPES.ECS_READ],
+      requiresApproval: false,
+      isIdempotent: true,
+      supportsVerification: false,
+      timeoutMs: 30_000,
+      handler: (input, ctx) => service.refreshHealth(ctx.principal, String(input.deploymentId)),
+    },
+    {
+      ...cloud,
+      id: "deployment.rollback.plan",
+      name: "Plan a rollback",
+      description: "Choose the most recent verified-good deployment for one failed deployment. Does not change ECS.",
+      inputSchema: rollbackPlanSchema,
+      riskLevel: ToolRiskLevel.READ,
+      permissions: ["deployment.plan"],
+      scopes: [AWS_SCOPES.ECS_READ, AWS_SCOPES.ECR_READ],
+      requiresApproval: false,
+      isIdempotent: true,
+      supportsVerification: false,
+      timeoutMs: 30_000,
+      handler: (input, ctx) => service.rollbackPlan(ctx.principal, input as unknown as RollbackInput),
+    },
+    {
+      ...cloud,
+      id: "deployment.rollback.execute",
+      name: "Roll back to a verified deployment",
+      description: "Update the bound ECS service to the task definition of a verified-good deployment. Success is ROLLED_BACK only after an independent ECS read.",
+      inputSchema: rollbackExecuteSchema,
+      riskLevel: ToolRiskLevel.HIGH,
+      permissions: ["deployment.rollback"],
+      scopes: [AWS_SCOPES.ECS_READ, AWS_SCOPES.ECR_READ],
+      requiresApproval: true,
+      isIdempotent: true,
+      supportsVerification: false,
+      timeoutMs: 90_000,
+      handler: (input, ctx) =>
+        service.rollback(ctx.principal, input as unknown as RollbackInput, ctx.approval?.approvedBy),
+    },
+    {
+      id: "deployment.candidate.invalidate",
+      name: "Invalidate a verified deployment",
+      description: "Mark a verified-good deployment so it can no longer be a rollback target. Does not change ECS.",
+      category: ToolCategory.CLOUD,
+      version: "1.0.0",
+      inputSchema: z.object({ deploymentId: z.string().uuid(), reason: z.string().min(1).max(200) }).strict(),
+      riskLevel: ToolRiskLevel.MEDIUM,
+      permissions: ["deployment.rollback"],
+      requiresApproval: false,
+      isIdempotent: true,
+      supportsRollback: false,
+      supportsVerification: false,
+      status: ToolStatus.ACTIVE,
+      timeoutMs: 10_000,
+      handler: (input, ctx) => service.invalidateCandidate(ctx.principal, String(input.deploymentId), String(input.reason)),
+    },
   ];
 }
 
-export type { DeploymentApproval, DeploymentEnvironment };
+export type { DeploymentApproval, DeploymentEnvironment, RollbackApproval };

@@ -73,6 +73,14 @@ export interface EcsDeploymentPort {
     clusterArn: string,
     serviceArn: string,
   ): Promise<EcsServiceSnapshot>;
+  listServiceDeployments(
+    principal: Principal,
+    connectionId: string,
+    accountId: string,
+    region: string,
+    clusterArn: string,
+    serviceArn: string,
+  ): Promise<NonNullable<EcsServiceSnapshot["serviceDeployments"]>>;
   updateTaskDefinition(
     principal: Principal,
     connectionId: string,
@@ -226,6 +234,7 @@ export class AwsEcsDeploymentAdapter implements EcsDeploymentPort {
       deployments: detail.deployments.map((deployment) => ({
         ...(deployment.taskDefinition ? { taskDefinition: deployment.taskDefinition } : {}),
         ...(deployment.rolloutState ? { rolloutState: deployment.rolloutState } : {}),
+        ...(deployment.rolloutStateReason ? { rolloutStateReason: deployment.rolloutStateReason } : {}),
         ...(deployment.status ? { status: deployment.status } : {}),
         ...(deployment.desiredCount !== undefined ? { desiredCount: deployment.desiredCount } : {}),
         ...(deployment.runningCount !== undefined ? { runningCount: deployment.runningCount } : {}),
@@ -250,6 +259,30 @@ export class AwsEcsDeploymentAdapter implements EcsDeploymentPort {
       service: input.service,
       taskDefinition: input.taskDefinition,
     });
+  }
+
+  async listServiceDeployments(
+    principal: Principal,
+    connectionId: string,
+    accountId: string,
+    region: string,
+    clusterArn: string,
+    serviceArn: string,
+  ) {
+    const listed = await this.aws.listBoundServiceDeployments(principal, {
+      connectionId,
+      accountId,
+      region,
+      cluster: clusterArn,
+      service: serviceArn,
+    });
+    return listed.map((deployment) => ({
+      ...(deployment.arn ? { arn: deployment.arn } : {}),
+      ...(deployment.status ? { status: deployment.status } : {}),
+      ...(deployment.statusReason ? { statusReason: deployment.statusReason } : {}),
+      ...(deployment.targetServiceRevisionArn ? { targetServiceRevisionArn: deployment.targetServiceRevisionArn } : {}),
+      ...(deployment.circuitBreaker ? { circuitBreaker: deployment.circuitBreaker } : {}),
+    }));
   }
 }
 

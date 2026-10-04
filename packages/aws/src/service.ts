@@ -18,6 +18,7 @@ import type {
   EcsCluster,
   EcsService,
   EcsServiceDetail,
+  EcsServiceDeployment,
   EcsTaskDefinition,
   HostedZone,
   MetricQuery,
@@ -366,6 +367,15 @@ export class AwsService {
   ): Promise<EcsServiceDetail> {
     const opened = await this.bound(principal, bound);
     return (await this.deps.plane.describeEcsService(opened.creds, opened.region!, bound.cluster, bound.service)).data;
+  }
+
+  /** Service-deployment history for one bound service. Does not change ECS. */
+  async listBoundServiceDeployments(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string; cluster: string; service: string },
+  ): Promise<EcsServiceDeployment[]> {
+    const opened = await this.bound(principal, bound);
+    return (await this.deps.plane.listEcsServiceDeployments(opened.creds, opened.region!, bound.cluster, bound.service)).data;
   }
 
   async describeTaskDefinition(

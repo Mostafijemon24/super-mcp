@@ -103,6 +103,9 @@ class FakeAws implements AwsControlPlane {
   async describeEcsService() {
     throw Errors.capabilityNotSupported("not used by read tools");
   }
+  async listEcsServiceDeployments() {
+    throw Errors.capabilityNotSupported("not used by read tools");
+  }
   async describeTaskDefinition() {
     throw Errors.capabilityNotSupported("not used by read tools");
   }

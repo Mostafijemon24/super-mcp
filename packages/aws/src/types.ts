@@ -145,6 +145,16 @@ export interface EcsServiceDetail extends EcsService {
   readonly circuitBreaker?: { readonly enable: boolean; readonly rollback: boolean };
 }
 
+/** One ECS service-deployment history record. Status is stored as AWS returned it. */
+export interface EcsServiceDeployment {
+  readonly arn?: string;
+  readonly status?: string;
+  readonly statusReason?: string;
+  readonly targetServiceRevisionArn?: string;
+  readonly circuitBreaker?: { readonly status?: string; readonly failureCount?: number; readonly threshold?: number };
+  readonly rollbackReason?: string;
+}
+
 export interface EcsContainerDefinition {
   readonly name: string;
   readonly image: string;

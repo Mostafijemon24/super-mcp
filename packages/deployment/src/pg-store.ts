@@ -5,9 +5,13 @@ import type { DeploymentPatch, DeploymentStore, NewBinding, NewDeployment, Store
 import {
   DEPLOYMENT_PROVIDER,
   type DeploymentBinding,
+  type DeploymentOperation,
+  type DeploymentProvenance,
   type DeploymentRecord,
   type DeploymentStatus,
   type DeploymentVerification,
+  type HealthEvidence,
+  type HealthStatus,
 } from "./types.js";
 
 interface BindingRow {
@@ -40,6 +44,9 @@ interface DeploymentRow {
   binding_id: string;
   actor_id: string;
   status: DeploymentStatus;
+  operation: DeploymentOperation;
+  provenance: DeploymentProvenance;
+  source_deployment_id: string | null;
   environment: DeploymentRecord["environment"];
   commit_sha: string;
   workflow_run_id: string | null;
@@ -53,6 +60,14 @@ interface DeploymentRow {
   approval_id: string | null;
   idempotency_key: string;
   verification: DeploymentVerification | null;
+  health_status: HealthStatus;
+  health_evidence: HealthEvidence | null;
+  health_observed_at: Date | string | null;
+  verified_good_at: Date | string | null;
+  invalidated_at: Date | string | null;
+  invalidation_reason: string | null;
+  ecs_rollout_state: string | null;
+  ecs_deployment_status: string | null;
   failure_code: string | null;
   failure_reason: string | null;
   started_at: Date | string | null;
@@ -162,17 +177,21 @@ export class PgDeploymentStore implements DeploymentStore {
     return this.db.withTenant(scope, async (q) => {
       const rows = await q.query<DeploymentRow>(
         `INSERT INTO deployments (
-           id, organization_id, binding_id, actor_id, status, environment, commit_sha, workflow_run_id,
+           id, organization_id, binding_id, actor_id, status, operation, provenance, source_deployment_id,
+           environment, commit_sha, workflow_run_id,
            current_task_definition, target_task_definition, target_image_digest,
            aws_account_id, aws_region, ecs_cluster_arn, ecs_service_arn, approval_id, idempotency_key, created_at
          ) VALUES (
-           $1,$2,$3,$4,'APPROVED',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+           $1,$2,$3,$4,'APPROVED',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20
          ) ON CONFLICT (organization_id, idempotency_key) DO NOTHING RETURNING *`,
         [
           input.id,
           scope.organizationId,
           input.bindingId,
           input.actorId,
+          input.operation ?? "DEPLOY",
+          input.provenance ?? "SUPER_MCP",
+          input.sourceDeploymentId ?? null,
           input.environment,
           input.commitSha,
           input.workflowRunId ?? null,
@@ -197,6 +216,73 @@ export class PgDeploymentStore implements DeploymentStore {
     });
   }
 
+  listVerifiedGood(scope: StoreScope, bindingId: string): Promise<DeploymentRecord[]> {
+    return this.db.withTenant(scope, async (q) => {
+      const rows = await q.query<DeploymentRow>(
+        `SELECT * FROM deployments
+         WHERE binding_id = $1 AND verified_good_at IS NOT NULL AND invalidated_at IS NULL
+         ORDER BY verified_good_at DESC`,
+        [bindingId],
+      );
+      return rows.map(mapDeployment);
+    });
+  }
+
+  findRecovery(scope: StoreScope, sourceDeploymentId: string): Promise<DeploymentRecord | undefined> {
+    return this.db.withTenant(scope, async (q) => {
+      const rows = await q.query<DeploymentRow>(
+        `SELECT * FROM deployments
+         WHERE source_deployment_id = $1 AND provenance = 'SUPER_MCP'
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [sourceDeploymentId],
+      );
+      return rows[0] ? mapDeployment(rows[0]) : undefined;
+    });
+  }
+
+  recordHealth(scope: StoreScope, id: string, patch: DeploymentPatch): Promise<DeploymentRecord | undefined> {
+    return this.db.withTenant(scope, async (q) => {
+      const rows = await q.query<DeploymentRow>(
+        `UPDATE deployments SET
+           health_status = COALESCE($2, health_status),
+           health_evidence = COALESCE($3::jsonb, health_evidence),
+           health_observed_at = COALESCE($4, health_observed_at),
+           verified_good_at = COALESCE($5, verified_good_at),
+           invalidated_at = COALESCE($6, invalidated_at),
+           invalidation_reason = COALESCE($7, invalidation_reason),
+           ecs_rollout_state = COALESCE($8, ecs_rollout_state),
+           ecs_deployment_status = COALESCE($9, ecs_deployment_status)
+         WHERE id = $1
+         RETURNING *`,
+        [
+          id,
+          patch.healthStatus ?? null,
+          patch.healthEvidence ? JSON.stringify(patch.healthEvidence) : null,
+          patch.healthObservedAt ?? null,
+          patch.verifiedGoodAt ?? null,
+          patch.invalidatedAt ?? null,
+          patch.invalidationReason ?? null,
+          patch.ecsRolloutState ?? null,
+          patch.ecsDeploymentStatus ?? null,
+        ],
+      );
+      return rows[0] ? mapDeployment(rows[0]) : undefined;
+    });
+  }
+
+  invalidate(scope: StoreScope, id: string, reason: string, now: string): Promise<DeploymentRecord | undefined> {
+    return this.db.withTenant(scope, async (q) => {
+      const rows = await q.query<DeploymentRow>(
+        `UPDATE deployments SET invalidated_at = $2, invalidation_reason = $3
+         WHERE id = $1 AND verified_good_at IS NOT NULL AND invalidated_at IS NULL
+         RETURNING *`,
+        [id, now, reason],
+      );
+      return rows[0] ? mapDeployment(rows[0]) : undefined;
+    });
+  }
+
   transition(
     scope: StoreScope,
     id: string,
@@ -206,7 +292,15 @@ export class PgDeploymentStore implements DeploymentStore {
     now: string,
   ): Promise<DeploymentRecord | undefined> {
     assertTransition(from, to);
-    const terminal = to === "DEPLOYED" || to === "VERIFICATION_FAILED" || to === "FAILED" || to === "CONFLICT";
+    const terminal =
+      to === "DEPLOYED" ||
+      to === "VERIFICATION_FAILED" ||
+      to === "FAILED" ||
+      to === "CONFLICT" ||
+      to === "ROLLED_BACK" ||
+      to === "ROLLBACK_FAILED" ||
+      to === "RECOVERY_FAILED" ||
+      to === "AWS_MANAGED_ROLLED_BACK";
     return this.db.withTenant(scope, async (q) => {
       const rows = await q.query<DeploymentRow>(
         `UPDATE deployments SET
@@ -215,7 +309,13 @@ export class PgDeploymentStore implements DeploymentStore {
            failure_code = COALESCE($5, failure_code),
            failure_reason = COALESCE($6, failure_reason),
            started_at = COALESCE($7, started_at),
-           completed_at = CASE WHEN $8::boolean THEN COALESCE($9, completed_at, $10::timestamptz) ELSE completed_at END
+           completed_at = CASE WHEN $8::boolean THEN COALESCE($9, completed_at, $10::timestamptz) ELSE completed_at END,
+           health_status = COALESCE($11, health_status),
+           health_evidence = COALESCE($12::jsonb, health_evidence),
+           health_observed_at = COALESCE($13, health_observed_at),
+           verified_good_at = COALESCE($14, verified_good_at),
+           ecs_rollout_state = COALESCE($15, ecs_rollout_state),
+           ecs_deployment_status = COALESCE($16, ecs_deployment_status)
          WHERE id = $1 AND status = $2
          RETURNING *`,
         [
@@ -229,6 +329,12 @@ export class PgDeploymentStore implements DeploymentStore {
           terminal,
           patch.completedAt ?? null,
           now,
+          patch.healthStatus ?? null,
+          patch.healthEvidence ? JSON.stringify(patch.healthEvidence) : null,
+          patch.healthObservedAt ?? null,
+          patch.verifiedGoodAt ?? null,
+          patch.ecsRolloutState ?? null,
+          patch.ecsDeploymentStatus ?? null,
         ],
       );
       return rows[0] ? mapDeployment(rows[0]) : undefined;
@@ -259,12 +365,19 @@ export class PgDeploymentStore implements DeploymentStore {
     });
   }
 
-  appendEvent(scope: StoreScope, deploymentId: string, bindingId: string, status: string, now: string): Promise<void> {
+  appendEvent(
+    scope: StoreScope,
+    deploymentId: string,
+    bindingId: string,
+    status: string,
+    now: string,
+    detail?: Record<string, unknown>,
+  ): Promise<void> {
     return this.db.withTenant(scope, async (q) => {
       await q.query(
-        `INSERT INTO deployment_events (organization_id, deployment_id, binding_id, actor_id, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [scope.organizationId, deploymentId, bindingId, scope.userId, status, now],
+        `INSERT INTO deployment_events (organization_id, deployment_id, binding_id, actor_id, status, detail, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+        [scope.organizationId, deploymentId, bindingId, scope.userId, status, JSON.stringify(detail ?? {}), now],
       );
     });
   }
@@ -308,6 +421,9 @@ function mapDeployment(row: DeploymentRow): DeploymentRecord {
     bindingId: row.binding_id,
     actorId: row.actor_id,
     status: row.status,
+    operation: row.operation,
+    provenance: row.provenance,
+    ...(row.source_deployment_id ? { sourceDeploymentId: row.source_deployment_id } : {}),
     environment: row.environment,
     commitSha: row.commit_sha,
     ...(row.workflow_run_id ? { workflowRunId: row.workflow_run_id } : {}),
@@ -321,6 +437,14 @@ function mapDeployment(row: DeploymentRow): DeploymentRecord {
     ...(row.approval_id ? { approvalId: row.approval_id } : {}),
     idempotencyKey: row.idempotency_key,
     ...(row.verification ? { verification: row.verification } : {}),
+    healthStatus: row.health_status,
+    ...(row.health_evidence ? { healthEvidence: row.health_evidence } : {}),
+    ...(iso(row.health_observed_at) ? { healthObservedAt: iso(row.health_observed_at) } : {}),
+    ...(iso(row.verified_good_at) ? { verifiedGoodAt: iso(row.verified_good_at) } : {}),
+    ...(iso(row.invalidated_at) ? { invalidatedAt: iso(row.invalidated_at) } : {}),
+    ...(row.invalidation_reason ? { invalidationReason: row.invalidation_reason } : {}),
+    ...(row.ecs_rollout_state ? { ecsRolloutState: row.ecs_rollout_state } : {}),
+    ...(row.ecs_deployment_status ? { ecsDeploymentStatus: row.ecs_deployment_status } : {}),
     ...(row.failure_code ? { failureCode: row.failure_code } : {}),
     ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
     ...(iso(row.started_at) ? { startedAt: iso(row.started_at) } : {}),

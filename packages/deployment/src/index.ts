@@ -4,6 +4,7 @@ export * from "./image.js";
 export * from "./checks.js";
 export * from "./state.js";
 export * from "./rollout.js";
+export * from "./health.js";
 export * from "./store.js";
 export * from "./pg-store.js";
 export * from "./ports.js";

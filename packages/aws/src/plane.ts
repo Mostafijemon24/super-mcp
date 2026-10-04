@@ -8,6 +8,7 @@ import type {
   EcsCluster,
   EcsService,
   EcsServiceDetail,
+  EcsServiceDeployment,
   EcsTaskDefinition,
   EcsTaskDefinitionUpdate,
   EcrImage,
@@ -53,6 +54,13 @@ export interface AwsControlPlane {
   getStack(creds: AwsTemporaryCredentials, region: string, stackName: string): Promise<AwsResult<CfStack>>;
   /** Exact service read used to verify a deployment. Not an arbitrary ECS query. */
   describeEcsService(creds: AwsTemporaryCredentials, region: string, cluster: string, service: string): Promise<AwsResult<EcsServiceDetail>>;
+  /** Bounded read of ECS service-deployment history for one bound service. Not a query API. */
+  listEcsServiceDeployments(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    cluster: string,
+    service: string,
+  ): Promise<AwsResult<EcsServiceDeployment[]>>;
   describeTaskDefinition(creds: AwsTemporaryCredentials, region: string, taskDefinition: string): Promise<AwsResult<EcsTaskDefinition>>;
   describeImage(creds: AwsTemporaryCredentials, region: string, repositoryName: string, imageDigest: string): Promise<AwsResult<EcrImage>>;
   /**

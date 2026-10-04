@@ -30,6 +30,9 @@ export type ErrorCode =
   | "EXTERNAL_CREDENTIAL_REQUIRED"
   | "STRICT_MODE_STOP"
   | "VERIFICATION_FAILED"
+  | "ROLLBACK_NOT_AVAILABLE"
+  | "RECOVERY_IN_PROGRESS"
+  | "RECOVERY_FAILED"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -84,6 +87,8 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 404;
     case "CONFLICT":
     case "BLOCKED":
+    case "ROLLBACK_NOT_AVAILABLE":
+    case "RECOVERY_IN_PROGRESS":
       return 409;
     case "VALIDATION":
       return 422;
@@ -105,6 +110,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "STRICT_MODE_STOP":
       return 400;
     case "VERIFICATION_FAILED":
+    case "RECOVERY_FAILED":
     case "INTERNAL":
       return 500;
   }
@@ -161,6 +167,12 @@ export const Errors = {
     new AppError("STRICT_MODE_STOP", message, { details }),
   verificationFailed: (message: string, details?: Record<string, unknown>) =>
     new AppError("VERIFICATION_FAILED", message, { details }),
+  rollbackNotAvailable: (message: string, details?: Record<string, unknown>) =>
+    new AppError("ROLLBACK_NOT_AVAILABLE", message, { details }),
+  recoveryInProgress: (message: string, details?: Record<string, unknown>) =>
+    new AppError("RECOVERY_IN_PROGRESS", message, { details }),
+  recoveryFailed: (message: string, details?: Record<string, unknown>) =>
+    new AppError("RECOVERY_FAILED", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;

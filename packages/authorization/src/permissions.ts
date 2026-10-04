@@ -130,6 +130,7 @@ export const PERMISSIONS = [
   "deployment.binding.update",
   "deployment.plan",
   "deployment.execute",
+  "deployment.rollback",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -347,6 +348,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "deployment.binding.update",
     "deployment.plan",
     "deployment.execute",
+    "deployment.rollback",
   ],
   OPERATOR: [
     "organization.read",

@@ -4,9 +4,13 @@ import { assertTransition } from "./state.js";
 import {
   DEPLOYMENT_PROVIDER,
   type DeploymentBinding,
+  type DeploymentOperation,
+  type DeploymentProvenance,
   type DeploymentRecord,
   type DeploymentStatus,
   type DeploymentVerification,
+  type HealthEvidence,
+  type HealthStatus,
 } from "./types.js";
 
 export interface NewBinding {
@@ -45,6 +49,9 @@ export interface NewDeployment {
   readonly ecsServiceArn: string;
   readonly approvalId?: string;
   readonly idempotencyKey: string;
+  readonly operation?: DeploymentOperation;
+  readonly provenance?: DeploymentProvenance;
+  readonly sourceDeploymentId?: string;
 }
 
 export interface DeploymentPatch {
@@ -53,6 +60,14 @@ export interface DeploymentPatch {
   readonly failureReason?: string;
   readonly startedAt?: string;
   readonly completedAt?: string;
+  readonly healthStatus?: HealthStatus;
+  readonly healthEvidence?: HealthEvidence;
+  readonly healthObservedAt?: string;
+  readonly verifiedGoodAt?: string;
+  readonly invalidatedAt?: string;
+  readonly invalidationReason?: string;
+  readonly ecsRolloutState?: string;
+  readonly ecsDeploymentStatus?: string;
 }
 
 export interface StoreScope {
@@ -69,6 +84,10 @@ export interface DeploymentStore {
   findByIdempotency(scope: StoreScope, key: string): Promise<DeploymentRecord | undefined>;
   getDeployment(scope: StoreScope, id: string): Promise<DeploymentRecord | undefined>;
   insertDeployment(scope: StoreScope, input: NewDeployment, now: string): Promise<{ row: DeploymentRecord; created: boolean }>;
+  listVerifiedGood(scope: StoreScope, bindingId: string): Promise<DeploymentRecord[]>;
+  findRecovery(scope: StoreScope, sourceDeploymentId: string): Promise<DeploymentRecord | undefined>;
+  recordHealth(scope: StoreScope, id: string, patch: DeploymentPatch): Promise<DeploymentRecord | undefined>;
+  invalidate(scope: StoreScope, id: string, reason: string, now: string): Promise<DeploymentRecord | undefined>;
   transition(
     scope: StoreScope,
     id: string,
@@ -79,8 +98,26 @@ export interface DeploymentStore {
   ): Promise<DeploymentRecord | undefined>;
   acquireLock(scope: StoreScope, key: string, deploymentId: string, nowMs: number, ttlMs: number): Promise<boolean>;
   releaseLock(scope: StoreScope, key: string, deploymentId: string): Promise<void>;
-  appendEvent(scope: StoreScope, deploymentId: string, bindingId: string, status: string, now: string): Promise<void>;
+  appendEvent(
+    scope: StoreScope,
+    deploymentId: string,
+    bindingId: string,
+    status: string,
+    now: string,
+    detail?: Record<string, unknown>,
+  ): Promise<void>;
 }
+
+const TERMINAL = new Set([
+  "DEPLOYED",
+  "VERIFICATION_FAILED",
+  "FAILED",
+  "CONFLICT",
+  "ROLLED_BACK",
+  "ROLLBACK_FAILED",
+  "RECOVERY_FAILED",
+  "AWS_MANAGED_ROLLED_BACK",
+]);
 
 const LOCK_PREFIX = "lock:";
 
@@ -89,7 +126,7 @@ export class MemoryDeploymentStore implements DeploymentStore {
   private readonly bindings = new Map<string, DeploymentBinding>();
   private readonly deployments = new Map<string, DeploymentRecord>();
   private readonly locks = new Map<string, { organizationId: string; deploymentId: string; expiresAt: number }>();
-  readonly events: { organizationId: string; deploymentId: string; status: string }[] = [];
+  readonly events: { organizationId: string; deploymentId: string; status: string; detail?: Record<string, unknown> }[] = [];
 
   async createBinding(_scope: StoreScope, input: NewBinding, now: string): Promise<DeploymentBinding> {
     for (const binding of this.bindings.values()) {
@@ -155,11 +192,53 @@ export class MemoryDeploymentStore implements DeploymentStore {
     if (existing) return { row: existing, created: false };
     const row: DeploymentRecord = {
       ...input,
+      operation: input.operation ?? "DEPLOY",
+      provenance: input.provenance ?? "SUPER_MCP",
       status: "APPROVED",
+      healthStatus: "UNKNOWN",
       createdAt: now,
     };
     this.deployments.set(row.id, row);
     return { row, created: true };
+  }
+
+  async listVerifiedGood(scope: StoreScope, bindingId: string): Promise<DeploymentRecord[]> {
+    return [...this.deployments.values()]
+      .filter(
+        (row) =>
+          row.organizationId === scope.organizationId &&
+          row.bindingId === bindingId &&
+          row.verifiedGoodAt &&
+          !row.invalidatedAt,
+      )
+      .sort((left, right) => (right.verifiedGoodAt ?? "").localeCompare(left.verifiedGoodAt ?? "") || right.createdAt.localeCompare(left.createdAt));
+  }
+
+  async findRecovery(scope: StoreScope, sourceDeploymentId: string): Promise<DeploymentRecord | undefined> {
+    return [...this.deployments.values()]
+      .filter(
+        (row) =>
+          row.organizationId === scope.organizationId &&
+          row.sourceDeploymentId === sourceDeploymentId &&
+          row.provenance === "SUPER_MCP",
+      )
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+  }
+
+  async recordHealth(scope: StoreScope, id: string, patch: DeploymentPatch): Promise<DeploymentRecord | undefined> {
+    const row = await this.getDeployment(scope, id);
+    if (!row) return undefined;
+    const next = { ...row, ...patch };
+    this.deployments.set(id, next);
+    return next;
+  }
+
+  async invalidate(scope: StoreScope, id: string, reason: string, now: string): Promise<DeploymentRecord | undefined> {
+    const row = await this.getDeployment(scope, id);
+    if (!row?.verifiedGoodAt || row.invalidatedAt) return undefined;
+    const next = { ...row, invalidatedAt: now, invalidationReason: reason };
+    this.deployments.set(id, next);
+    return next;
   }
 
   async transition(
@@ -177,9 +256,7 @@ export class MemoryDeploymentStore implements DeploymentStore {
       ...row,
       ...patch,
       status: to,
-      ...(to === "DEPLOYED" || to === "VERIFICATION_FAILED" || to === "FAILED" || to === "CONFLICT"
-        ? { completedAt: patch.completedAt ?? now }
-        : {}),
+      ...(TERMINAL.has(to) ? { completedAt: patch.completedAt ?? now } : {}),
     };
     this.deployments.set(id, next);
     return next;
@@ -201,7 +278,14 @@ export class MemoryDeploymentStore implements DeploymentStore {
     }
   }
 
-  async appendEvent(scope: StoreScope, deploymentId: string, _bindingId: string, status: string, _now: string): Promise<void> {
-    this.events.push({ organizationId: scope.organizationId, deploymentId, status });
+  async appendEvent(
+    scope: StoreScope,
+    deploymentId: string,
+    _bindingId: string,
+    status: string,
+    _now: string,
+    detail?: Record<string, unknown>,
+  ): Promise<void> {
+    this.events.push({ organizationId: scope.organizationId, deploymentId, status, ...(detail ? { detail } : {}) });
   }
 }
