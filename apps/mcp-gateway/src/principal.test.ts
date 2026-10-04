@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AccessTokenClaims } from "@super-mcp/auth";
-import type { MembershipRepository } from "@super-mcp/database";
-import { createDbPrincipalResolver, defaultPrincipalResolver } from "./principal.js";
+import type { AuthIdentityStore, MembershipRepository } from "@super-mcp/database";
+import { createAuthSubjectResolver, createDbPrincipalResolver, defaultPrincipalResolver } from "./principal.js";
 
 function claims(overrides: Partial<AccessTokenClaims> = {}): AccessTokenClaims {
   return {
@@ -72,5 +72,30 @@ describe("createDbPrincipalResolver", () => {
     } as unknown as MembershipRepository;
     const resolve = createDbPrincipalResolver(fakeMemberships);
     await expect(resolve(claims())).rejects.toThrow(/not an active member/);
+  });
+});
+
+describe("createAuthSubjectResolver", () => {
+  it("uses the membership role and ignores token organization and role claims", async () => {
+    const identities = {
+      async resolve(subject: string) {
+        expect(subject).toBe("auth0|abc");
+        return {
+          userId: "11111111-1111-4111-8111-111111111111",
+          organizationId: "22222222-2222-4222-8222-222222222222",
+          role: "VIEWER",
+        };
+      },
+    } as unknown as AuthIdentityStore;
+    const principal = await createAuthSubjectResolver(identities)(claims({
+      subject: "auth0|abc",
+      organizationId: "org-from-token",
+      raw: { role: "OWNER" },
+    }));
+    expect(principal).toEqual({
+      userId: "11111111-1111-4111-8111-111111111111",
+      organizationId: "22222222-2222-4222-8222-222222222222",
+      role: "VIEWER",
+    });
   });
 });

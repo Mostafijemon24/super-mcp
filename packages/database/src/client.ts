@@ -107,6 +107,22 @@ export class Database {
     }
   }
 
+  /** Owner-role transaction. No tenant GUC is set. RLS still applies to the app role. */
+  async transaction<T>(fn: (db: Querier) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await fn(querier(client));
+      await client.query("COMMIT");
+      return result;
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }

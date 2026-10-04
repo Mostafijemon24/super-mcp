@@ -1,5 +1,5 @@
 import { Logger } from "@super-mcp/core";
-import { Database, MembershipRepository } from "@super-mcp/database";
+import { AuthIdentityStore, Database, MembershipRepository } from "@super-mcp/database";
 import { resolveRuntimeEnvironment } from "@super-mcp/operations";
 import { redact } from "@super-mcp/security";
 import { createApp, type AppDeps } from "./app.js";
@@ -20,7 +20,7 @@ import { buildMediaVertical, isMediaConfigured } from "./media.js";
 import { buildFederationVertical, isExternalMcpConfigured } from "./federation.js";
 import { buildPlannerVertical, isPlannerConfigured } from "./planner.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
-import { createDbPrincipalResolver } from "./principal.js";
+import { createAuthSubjectResolver, createDbPrincipalResolver } from "./principal.js";
 
 const config = loadGatewayConfig();
 const logger = new Logger({
@@ -232,10 +232,18 @@ const environment = resolveRuntimeEnvironment(process.env);
 assertGatewayMayListen(environment, config.auth.enabled);
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
+const ownerUrl = process.env.MIGRATION_DATABASE_URL?.trim();
 const appDatabase = databaseUrl
   ? new Database(databaseUrl, { connectionTimeoutMillis: 2_000 })
   : undefined;
-if (!appDeps.resolvePrincipal && appDatabase) {
+const ownerDatabase = ownerUrl
+  ? new Database(ownerUrl, { connectionTimeoutMillis: 2_000 })
+  : undefined;
+if (ownerDatabase) {
+  Object.assign(appDeps, {
+    resolvePrincipal: createAuthSubjectResolver(new AuthIdentityStore(ownerDatabase)),
+  });
+} else if (!appDeps.resolvePrincipal && appDatabase) {
   Object.assign(appDeps, {
     resolvePrincipal: createDbPrincipalResolver(new MembershipRepository(appDatabase)),
   });
@@ -263,5 +271,5 @@ const server = app.listen(config.port, () => {
 });
 
 attachProcessShutdown(server, process, (code) => {
-  void appDatabase?.close().finally(() => process.exit(code));
+  void Promise.all([appDatabase?.close(), ownerDatabase?.close()]).finally(() => process.exit(code));
 });

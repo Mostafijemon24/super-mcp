@@ -1,6 +1,6 @@
 import { Errors } from "@super-mcp/core";
 import { ROLES, type Principal, type Role } from "@super-mcp/authorization";
-import type { MembershipRepository } from "@super-mcp/database";
+import type { AuthIdentityStore, MembershipRepository } from "@super-mcp/database";
 import type { AccessTokenClaims } from "@super-mcp/auth";
 
 export type PrincipalResolver = (claims: AccessTokenClaims) => Promise<Principal>;
@@ -32,6 +32,26 @@ export const defaultPrincipalResolver: PrincipalResolver = async (claims) => {
  * the role from it. The organization in the token is trusted only after this
  * membership check succeeds.
  */
+/**
+ * Production resolver. The token subject is an external identifier, stored in
+ * users.auth_subject. Organization and role come only from an ACTIVE membership.
+ * Token organization and role claims are ignored.
+ */
+export function createAuthSubjectResolver(identities: AuthIdentityStore): PrincipalResolver {
+  return async (claims) => {
+    const email = typeof claims.raw.email === "string" ? claims.raw.email : undefined;
+    const row = await identities.resolve(claims.subject, email);
+    if (!(ROLES as readonly string[]).includes(row.role)) {
+      throw Errors.unauthorized("Membership role is not recognized");
+    }
+    return {
+      userId: row.userId,
+      organizationId: row.organizationId,
+      role: row.role as Role,
+    };
+  };
+}
+
 export function createDbPrincipalResolver(memberships: MembershipRepository): PrincipalResolver {
   return async (claims) => {
     if (!claims.organizationId) {
