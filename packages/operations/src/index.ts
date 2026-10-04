@@ -4,6 +4,7 @@ export * from "./state.js";
 export * from "./clock.js";
 export * from "./world.js";
 export * from "./store.js";
+export * from "./pg-store.js";
 export * from "./service.js";
 export * from "./health.js";
 export * from "./hash.js";

@@ -22,6 +22,32 @@ export interface ClaimInput {
   readonly maxRetryDurationMs: number;
 }
 
+export type ControlStore = Pick<
+  MemoryControlStore,
+  | "insert"
+  | "get"
+  | "findIdempotent"
+  | "retargetIdempotency"
+  | "list"
+  | "claim"
+  | "patch"
+  | "heartbeat"
+  | "transition"
+  | "operatorTransition"
+  | "tryLock"
+  | "getLock"
+  | "releaseLock"
+  | "appendAudit"
+  | "listAudit"
+  | "headHash"
+  | "appendUsage"
+  | "listUsage"
+  | "appendAlert"
+  | "purgeExecutions"
+  | "purgeAuditBefore"
+  | "replaceOrganization"
+>;
+
 function copy(row: ExecutionRecord): ExecutionRecord {
   return { ...row, heldLocks: row.heldLocks.map((lock) => ({ ...lock })), resources: row.resources.map((resource) => ({ ...resource })) };
 }
@@ -68,7 +94,6 @@ export class MemoryControlStore {
 
   async claim(input: ClaimInput): Promise<ExecutionRecord | undefined> {
     if (!input.organizationId) throw Errors.validation("tenant context missing");
-    const nowIso = new Date(input.now).toISOString();
     const candidates = [...this.executions.values()]
       .filter((row) => row.organizationId === input.organizationId)
       .filter((row) => {
@@ -80,28 +105,7 @@ export class MemoryControlStore {
       .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt) || a.id.localeCompare(b.id));
     const job = candidates[0];
     if (!job) return undefined;
-    const age = input.now - Date.parse(job.queuedAt);
-    const resuming = job.providerSent && job.state === "VERIFYING";
-    job.fencingToken += 1;
-    if (job.providerSent && job.mutation && job.state === "RUNNING") {
-      job.state = "RECOVERY_REQUIRED";
-      job.leaseOwner = null;
-      job.leaseExpiresAt = null;
-      return copy(job);
-    }
-    if (!resuming && (job.attempt + 1 > input.maxAttempts || age > input.maxRetryDurationMs) && job.state !== "QUEUED") {
-      job.state = "DEAD_LETTER";
-      job.leaseOwner = null;
-      job.leaseExpiresAt = null;
-      job.lastErrorCode = "RECOVERY_REQUIRED";
-      return copy(job);
-    }
-    if (!resuming) job.attempt += 1;
-    job.state = "CLAIMED";
-    job.leaseOwner = input.workerId;
-    job.leaseExpiresAt = new Date(input.now + input.leaseMs).toISOString();
-    job.heartbeatAt = nowIso;
-    return copy(job);
+    return copy(applyClaim(job, input));
   }
 
   async patch(input: {
@@ -294,6 +298,33 @@ export class MemoryControlStore {
     if (row.leaseOwner !== workerId || row.fencingToken !== fencingToken) return undefined;
     return row;
   }
+}
+
+/** Shared claim decision for the memory store and the Postgres store. */
+export function applyClaim(job: ExecutionRecord, input: ClaimInput): ExecutionRecord {
+  const nowIso = new Date(input.now).toISOString();
+  const age = input.now - Date.parse(job.queuedAt);
+  const resuming = job.providerSent && job.state === "VERIFYING";
+  job.fencingToken += 1;
+  if (job.providerSent && job.mutation && job.state === "RUNNING") {
+    job.state = "RECOVERY_REQUIRED";
+    job.leaseOwner = null;
+    job.leaseExpiresAt = null;
+    return job;
+  }
+  if (!resuming && (job.attempt + 1 > input.maxAttempts || age > input.maxRetryDurationMs) && job.state !== "QUEUED") {
+    job.state = "DEAD_LETTER";
+    job.leaseOwner = null;
+    job.leaseExpiresAt = null;
+    job.lastErrorCode = "RECOVERY_REQUIRED";
+    return job;
+  }
+  if (!resuming) job.attempt += 1;
+  job.state = "CLAIMED";
+  job.leaseOwner = input.workerId;
+  job.leaseExpiresAt = new Date(input.now + input.leaseMs).toISOString();
+  job.heartbeatAt = nowIso;
+  return job;
 }
 
 function lockKey(organizationId: string, resourceType: string, resourceId: string): string {

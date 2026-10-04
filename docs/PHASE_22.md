@@ -23,7 +23,11 @@ Plans, approvals, executions, locks, recovery, and tenant ownership live in Post
 
 ## Explicitly unchanged
 
-Phase 20 plan and step transitions stay in the planner. Deployment rollback stays the Phase 15 verified-good path. Media jobs stay idempotent and cost-guarded. Browser sessions stay ephemeral. Organization Snapshot stays separate from website backup. The gateway inbound MCP server stays on SDK 1.32.0.
+Phase 20 plan and step transitions stay in the planner. A completed plan returns its view instead of moving backward. Deployment rollback stays the Phase 15 verified-good path. Media jobs stay idempotent and cost-guarded. Browser sessions stay ephemeral. Organization Snapshot stays separate from website backup.
+
+The gateway inbound MCP server stays on `@modelcontextprotocol/sdk` 1.32.0. The federation client is SDK 2.3.0. Moving the inbound server to SDK v2 requires Zod 4 and a different registration API, which would rewrite the working gateway. That compatibility boundary stays in place.
+
+`PgControlStore` is the authoritative queue. `MemoryControlStore` is the same claim and fencing rules for unit tests. Migration `0011_control_resources.sql` stores resource identity on the execution row. Tenant transactions set `lock_timeout` to 5 seconds. Cumulative estimated cost is capped by `maxEstimatedCostMinor` and is not treated as actual cost.
 
 ## Not claimed
 

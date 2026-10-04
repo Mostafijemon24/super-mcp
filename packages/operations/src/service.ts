@@ -7,7 +7,7 @@ import type { ManualClock } from "./clock.js";
 import type { OperationsConfig } from "./config.js";
 import { validateOperationsConfig } from "./config.js";
 import { isActive } from "./state.js";
-import { MemoryControlStore } from "./store.js";
+import type { ControlStore } from "./store.js";
 import type { LiveWorld } from "./world.js";
 import type {
   Actor,
@@ -79,7 +79,7 @@ export class ControlPlane {
   private readonly config: OperationsConfig;
 
   constructor(
-    private readonly store: MemoryControlStore,
+    private readonly store: ControlStore,
     private readonly world: LiveWorld,
     private readonly effect: ExecutionEffect,
     config: OperationsConfig,
@@ -127,7 +127,7 @@ export class ControlPlane {
     const existing = await this.store.findIdempotent(actor.organizationId, key);
     if (existing && Date.parse(existing.idempotencyExpiresAt) > this.clock.now()) return existing;
     if (existing) await this.store.retargetIdempotency(actor.organizationId, existing.id, `expired:${existing.id}`);
-    this.assertQuota(actor.organizationId, kindOf(input), true);
+    await this.assertQuota(actor.organizationId, kindOf(input), true, input.estimatedCostMinor ?? 0);
     if (input.connectionId) {
       const connection = this.world.connections.get(input.connectionId);
       if (!connection || connection.state !== "ACTIVE") throw Errors.reauthRequired("Connection is not usable");
@@ -259,7 +259,7 @@ export class ControlPlane {
       return this.finish(worker, verifying, fencingToken);
     }
     if (row.state !== "CLAIMED") throw Errors.conflict("Invalid execution transition", { from: row.state, to: "RUNNING" });
-    const failure = this.revalidate(row);
+    const failure = await this.revalidate(row);
     if (failure) return this.failClosed(worker, row, fencingToken, failure);
     if (row.mutation && row.resources.length > 0) {
       const locked = await this.acquire(worker, row);
@@ -517,7 +517,6 @@ export class ControlPlane {
   }
 
   health(input: { database: boolean; queue: boolean; secretProvider: boolean; optionalProvidersMissing: boolean }): HealthReport {
-    const rows = [...this.store.executions.values()];
     return assessHealth({
       processAlive: true,
       database: input.database,
@@ -526,7 +525,7 @@ export class ControlPlane {
       secretProvider: input.secretProvider,
       optionalProvidersMissing: input.optionalProvidersMissing,
       degraded: this.metrics.worker_lease_expired > 0,
-      recovering: rows.some((row) => row.state === "RECOVERY_REQUIRED"),
+      recovering: this.metrics.execution_recovery_total > 0,
     });
   }
 
@@ -575,7 +574,7 @@ export class ControlPlane {
     return completed;
   }
 
-  private revalidate(row: ExecutionRecord): ErrorCode | undefined {
+  private async revalidate(row: ExecutionRecord): Promise<ErrorCode | undefined> {
     const permissions = this.world.permissions.get(row.actorId);
     if (!permissions || !permissions.has("operations.execute")) return "FORBIDDEN";
     if (this.world.deniedCapabilities.has(row.capabilityId)) return "POLICY_BLOCKED";
@@ -595,15 +594,16 @@ export class ControlPlane {
     if (row.resourceEnvironment !== row.environment) return "CONFLICT";
     if (AMBIGUOUS.test(row.targetBinding) && row.mutation) return "CONFLICT";
     try {
-      this.assertQuota(row.organizationId, row.kind, false);
+      await this.assertQuota(row.organizationId, row.kind, false, row.estimatedCostMinor ?? 0);
     } catch {
       return "QUOTA_EXCEEDED";
     }
     return undefined;
   }
 
-  private assertQuota(organizationId: string, kind: ExecutionKind, asSubmit: boolean): void {
-    const rows = [...this.store.executions.values()].filter((row) => row.organizationId === organizationId && isActive(row.state));
+  private async assertQuota(organizationId: string, kind: ExecutionKind, asSubmit: boolean, extraCost: number): Promise<void> {
+    const rows = (await this.store.list(organizationId)).filter((row) => isActive(row.state));
+    const spent = (await this.store.listUsage(organizationId)).reduce((sum, usage) => sum + (usage.actualCost ?? usage.estimatedCost ?? 0), 0) + extraCost;
     const queued = rows.filter((row) => row.state === "QUEUED").length + (asSubmit ? 1 : 0);
     const concurrent = rows.filter((row) => row.state !== "QUEUED").length;
     const quota = this.world.orgQuota;
@@ -615,7 +615,8 @@ export class ControlPlane {
       (kind === "mcp" && classCount("mcp") > cap(this.config.maxMcp, quota.mcp)) ||
       (kind === "media" && classCount("media") > cap(this.config.maxMedia, quota.media)) ||
       (kind === "deployment" && classCount("deployment") > cap(this.config.maxDeployment, quota.deployment)) ||
-      this.world.storageUnits > cap(this.config.maxStorage, quota.storage);
+      this.world.storageUnits > cap(this.config.maxStorage, quota.storage) ||
+      spent > cap(this.config.maxEstimatedCostMinor, quota.cost);
     if (blocked) {
       this.metrics.quota_block += 1;
       throw Errors.quotaExceeded();

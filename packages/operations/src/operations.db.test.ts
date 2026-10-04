@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminBootstrap, Database, migrationsDir, runMigrations } from "@super-mcp/database";
+import { DEFAULT_OPERATIONS_CONFIG } from "./config.js";
+import { ManualClock } from "./clock.js";
 import { auditHash } from "./hash.js";
+import { PgControlStore } from "./pg-store.js";
+import { ControlPlane } from "./service.js";
 import { CLAIM_SQL } from "./store.js";
+import { LiveWorld } from "./world.js";
 
 const APP_URL = process.env.TEST_DATABASE_URL ?? "postgres://supermcp_app:supermcp_app@localhost:5432/supermcp_test";
 const OWNER_URL = process.env.TEST_MIGRATION_DATABASE_URL ?? "postgres://supermcp_owner:supermcp_owner@localhost:5432/supermcp_test";
@@ -38,6 +43,19 @@ suite("Phase 22 control plane RLS", () => {
     await owner.close();
   });
 
+  it("runs the control plane on Postgres across a restart and fences the stale worker", async () => {
+    let last: unknown;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      try {
+        await assertDurableService(new AdminBootstrap(owner), app);
+        return;
+      } catch (error) {
+        last = error;
+      }
+    }
+    throw last;
+  });
+
   it("isolates executions, rejects audit updates, and claims a job once", async () => {
     let last: unknown;
     for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -51,6 +69,74 @@ suite("Phase 22 control plane RLS", () => {
     throw last;
   });
 });
+
+async function assertDurableService(admin: AdminBootstrap, app: Database): Promise<void> {
+  const stamp = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const alice = await admin.createUser({ email: `ops-durable-a-${stamp}@example.com`, displayName: "Alice" });
+  const bob = await admin.createUser({ email: `ops-durable-b-${stamp}@example.com`, displayName: "Bob" });
+  const orgA = await admin.createOrganization({ name: `Durable A ${stamp}` });
+  const orgB = await admin.createOrganization({ name: `Durable B ${stamp}` });
+  await admin.addMembership({ organizationId: orgA.id, userId: alice.id, role: "OWNER" });
+  await admin.addMembership({ organizationId: orgB.id, userId: bob.id, role: "OWNER" });
+  const clock = new ManualClock();
+  const world = new LiveWorld();
+  world.permissions.set(alice.id, new Set(["operations.execute", "operations.read", "operations.recover"]));
+  let calls = 0;
+  const store = new PgControlStore(app);
+  const config = { ...DEFAULT_OPERATIONS_CONFIG, environment: "test" as const, pollIntervalMs: 0, workerConcurrency: 1, leaseMs: 1_000, heartbeatMs: 200 };
+  const plane = new ControlPlane(store, world, { perform: async () => { calls += 1; return { sent: true, verified: true, unknown: false, outputHash: "db" }; } }, config, clock);
+  const actor = { actorId: alice.id, organizationId: orgA.id };
+  const queued = await plane.submit(actor, {
+    capabilityId: "cap.read",
+    provider: "fixture",
+    operation: "read",
+    targetKey: "target-1",
+    targetBinding: "binding-1",
+    resourceEnvironment: "test",
+    mutation: false,
+    idempotent: true,
+    highRisk: false,
+    resources: [{ type: "site", id: "1" }],
+    clientKey: `db-${stamp}`,
+    planId: "plan-1",
+    stepId: "step-1",
+    requestId: "req-1",
+    capabilityHash: "hash-1",
+    planHash: "plan-hash-1",
+  });
+  const workerA = plane.createWorker({ workerId: "worker-a", organizationId: orgA.id });
+  const workerB = plane.createWorker({ workerId: "worker-b", organizationId: orgA.id });
+  const outsider = plane.createWorker({ workerId: "worker-b", organizationId: orgB.id });
+  expect(await plane.claim(outsider)).toBeUndefined();
+  const [first, second] = await Promise.all([plane.claim(workerA), plane.claim(workerB)]);
+  const claimed = [first, second].filter((row) => row);
+  expect(claimed).toHaveLength(1);
+  const ownerClaim = claimed[0]!;
+  const ownerWorker = ownerClaim.leaseOwner === workerA.workerId ? workerA : workerB;
+  const otherWorker = ownerWorker === workerA ? workerB : workerA;
+  clock.advance(1_001);
+  const stolen = await plane.claim(otherWorker);
+  expect(stolen?.id).toBe(queued.id);
+  expect(stolen!.fencingToken).toBeGreaterThan(ownerClaim.fencingToken);
+  await expect(plane.heartbeat(ownerWorker, queued.id, ownerClaim.fencingToken)).rejects.toMatchObject({ code: "LEASE_FENCED" });
+  const done = await plane.execute(otherWorker, queued.id, stolen!.fencingToken);
+  expect(done.state).toBe("COMPLETED");
+  expect(calls).toBe(1);
+  const restarted = new ControlPlane(store, world, { perform: async () => { calls += 1; return { sent: true, verified: true, unknown: false }; } }, config, clock);
+  expect((await restarted.status(actor, queued.id)).state).toBe("COMPLETED");
+  expect(calls).toBe(1);
+  const hidden = await app.withTenant({ organizationId: orgB.id, userId: bob.id }, (db) => db.query(
+    "UPDATE control_executions SET state = 'FAILED' WHERE id = $1 RETURNING id",
+    [queued.id],
+  ));
+  expect(hidden).toEqual([]);
+  const removed = await app.withTenant({ organizationId: orgB.id, userId: bob.id }, (db) => db.query(
+    "DELETE FROM control_executions WHERE id = $1 RETURNING id",
+    [queued.id],
+  ));
+  expect(removed).toEqual([]);
+  expect((await restarted.status(actor, queued.id)).state).toBe("COMPLETED");
+}
 
 async function assertControlPlane(admin: AdminBootstrap, app: Database, owner: Database): Promise<void> {
   const stamp = `${Date.now()}-${Math.random().toString(16).slice(2)}`;

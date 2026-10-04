@@ -12,6 +12,7 @@ export interface OrgQuota {
   media?: number;
   deployment?: number;
   storage?: number;
+  cost?: number;
 }
 
 /** Mutable control-plane facts re-read immediately before a mutation. */

@@ -14,6 +14,7 @@ export interface OperationsConfig {
   readonly maxMedia: number;
   readonly maxDeployment: number;
   readonly maxStorage: number;
+  readonly maxEstimatedCostMinor: number;
   readonly rateLimit: number;
   readonly burst: number;
   readonly rateWindowMs: number;
@@ -43,6 +44,7 @@ export const DEFAULT_OPERATIONS_CONFIG: OperationsConfig = {
   maxMedia: 2,
   maxDeployment: 1,
   maxStorage: 10,
+  maxEstimatedCostMinor: 100_000,
   rateLimit: 20,
   burst: 5,
   rateWindowMs: 60_000,
@@ -93,6 +95,7 @@ export function validateOperationsConfig(config: OperationsConfig): OperationsCo
     config.maxMedia,
     config.maxDeployment,
     config.maxStorage,
+    config.maxEstimatedCostMinor,
     config.workerConcurrency,
     config.lockMs,
     config.circuitFailures,

@@ -774,6 +774,14 @@ describe("Phase 22 durable control plane", () => {
     expect(CLAIM_SQL).toContain("organization_id");
   });
 
+  it("blocks the next execution when cumulative cost exceeds the cap", async () => {
+    const ctx = setup({ maxEstimatedCostMinor: 5 });
+    ctx.effect.actual = 4;
+    await queue(ctx, { estimatedCostMinor: 4, clientKey: "cost-1" });
+    await ctx.plane.tick(ctx.worker);
+    await expect(queue(ctx, { estimatedCostMinor: 2, clientKey: "cost-2" })).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+  });
+
   it("blocks when storage quota is exhausted", async () => {
     const ctx = setup({ maxStorage: 1 });
     ctx.world.storageUnits = 2;
