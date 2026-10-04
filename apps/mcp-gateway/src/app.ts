@@ -10,6 +10,7 @@ import { ProviderRegistry, ToolExecutor, type ToolRegistry } from "@super-mcp/re
 import type { WordPressService } from "@super-mcp/wordpress";
 import type { ConnectionManager } from "@super-mcp/connections";
 import type { GoogleAdsService } from "@super-mcp/google-ads";
+import type { MetaAdsService } from "@super-mcp/meta-ads";
 import { SEARCH_CONSOLE_OAUTH_SCOPE, type SeoService } from "@super-mcp/seo";
 import type { Principal } from "@super-mcp/authorization";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
@@ -36,6 +37,12 @@ export interface AppDeps {
   /** When set, mounts the Search Console OAuth connection endpoints (Phase 10). */
   readonly searchConsole?: {
     readonly service: SeoService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
+  /** When set, mounts the Meta Ads OAuth connection endpoints (Phase 11). */
+  readonly metaAds?: {
+    readonly service: MetaAdsService;
     readonly connections: ConnectionManager;
     readonly resolvePrincipal: PrincipalResolver;
   };
@@ -385,6 +392,100 @@ export function createApp(deps: AppDeps = {}): Express {
       if (!principal) return;
       try {
         await sc.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
+
+  // ── Meta Ads OAuth connection endpoints (Phase 11, §4) ─────────────────────
+  // Minimal connect/list/select/disconnect surface. Reuses the SAME OAuth
+  // ConnectionManager subsystem as Google Ads / Search Console (different provider
+  // id + token model) — no second Meta auth system (§3). Tokens/codes are never
+  // logged.
+  if (deps.metaAds) {
+    const meta = deps.metaAds;
+    const metaPrincipal = async (req: AuthedRequest, res: Response): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await meta.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+
+    app.post("/connections/meta-ads/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await metaPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json(
+          await meta.connections.beginConnection({
+            providerId: "meta-ads",
+            organizationId: principal.organizationId,
+            userId: principal.userId,
+          }),
+        );
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/meta-ads/callback", async (req: Request, res: Response) => {
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      if (!code || !state) {
+        res.status(400).json({ code: "VALIDATION", message: "missing code or state" });
+        return;
+      }
+      try {
+        const connection = await meta.connections.completeConnection({ state, code });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/meta-ads", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await metaPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await meta.service.listConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/meta-ads/:id/select", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await metaPrincipal(req, res);
+      if (!principal) return;
+      const body = (req.body ?? {}) as { adAccountId?: unknown };
+      if (typeof body.adAccountId !== "string") {
+        res.status(400).json({ code: "VALIDATION", message: "adAccountId required" });
+        return;
+      }
+      try {
+        res.json(await meta.service.selectAdAccount(principal, String(req.params.id), body.adAccountId));
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/meta-ads/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await metaPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await meta.connections.disconnect(String(req.params.id), principal.organizationId);
         res.json({ disconnected: true });
       } catch (e) {
         const err = toAppError(e);

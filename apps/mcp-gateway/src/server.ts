@@ -6,6 +6,7 @@ import { createSystemRegistry } from "./mcp-server.js";
 import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
 import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
+import { buildMetaAdsVertical, isMetaAdsConfigured } from "./meta-ads.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -23,6 +24,7 @@ let base: BaseGateway | undefined;
 const wpConfigured = isWordPressConfigured();
 const gaConfigured = isGoogleAdsConfigured();
 const seoConfigured = isSeoConfigured();
+const metaConfigured = isMetaAdsConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -35,7 +37,7 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured || seoConfigured) {
+} else if (gaConfigured || seoConfigured || metaConfigured) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -76,6 +78,22 @@ if (seoConfigured && base) {
 } else {
   logger.warn(
     "SEO vertical NOT enabled — set DATABASE_URL to enable. Search Console needs GOOGLE_OAUTH_CLIENT_ID + MASTER_ENCRYPTION_KEY; PageSpeed needs PAGESPEED_API_KEY (else 'LIVE SEARCH CONSOLE CREDENTIALS NOT CONFIGURED').",
+  );
+}
+
+if (metaConfigured && base) {
+  const meta = buildMetaAdsVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, {
+    metaAds: {
+      service: meta.service,
+      connections: meta.connections,
+      resolvePrincipal: base.resolvePrincipal,
+    },
+  });
+  logger.info("Meta Ads vertical enabled (OAuth provider + tools + connection endpoints)");
+} else {
+  logger.warn(
+    "LIVE META ADS CREDENTIALS NOT CONFIGURED — Meta Ads vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, META_APP_ID, META_APP_SECRET to enable.",
   );
 }
 
