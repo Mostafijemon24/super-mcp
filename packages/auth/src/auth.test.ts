@@ -108,4 +108,63 @@ describe("TokenVerifier", () => {
     expect(() => requireScopes(claims, ["wordpress.read"])).not.toThrow();
     expect(() => requireScopes(claims, ["google.ads.write"])).toThrow();
   });
+
+  it("rejects a token from a different issuer", async () => {
+    const { token, publicKey } = await makeToken();
+    const verifier = new TokenVerifier({
+      issuer: "https://other.example/",
+      resource,
+      key: publicKey,
+    });
+    await expect(verifier.verify(token)).rejects.toThrow(/validation failed/);
+  });
+
+  it("rejects an expired token", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const token = await new SignJWT({ organization_id: "org_123" })
+      .setProtectedHeader({ alg: "RS256" })
+      .setSubject("user_1")
+      .setIssuer(issuer)
+      .setAudience(resource)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 120)
+      .sign(privateKey);
+    const verifier = new TokenVerifier({ issuer, resource, key: publicKey });
+    await expect(verifier.verify(token)).rejects.toThrow(/validation failed/);
+  });
+
+  it("rejects a token that is not yet valid", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const token = await new SignJWT({ organization_id: "org_123" })
+      .setProtectedHeader({ alg: "RS256" })
+      .setSubject("user_1")
+      .setIssuer(issuer)
+      .setAudience(resource)
+      .setNotBefore(Math.floor(Date.now() / 1000) + 3600)
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    const verifier = new TokenVerifier({ issuer, resource, key: publicKey });
+    await expect(verifier.verify(token)).rejects.toThrow(/validation failed/);
+  });
+
+  it("rejects a signature from a different key", async () => {
+    const { token } = await makeToken();
+    const { publicKey } = await generateKeyPair("RS256");
+    const verifier = new TokenVerifier({ issuer, resource, key: publicKey });
+    await expect(verifier.verify(token)).rejects.toThrow(/validation failed/);
+  });
+
+  it("rejects a malformed compact token", async () => {
+    const { publicKey } = await generateKeyPair("RS256");
+    const verifier = new TokenVerifier({ issuer, resource, key: publicKey });
+    await expect(verifier.verify("not-a-jwt")).rejects.toThrow(/validation failed/);
+    await expect(verifier.verify("a.b")).rejects.toThrow(/validation failed/);
+  });
+
+  it("keeps the organization claim that was signed", async () => {
+    const { token, publicKey } = await makeToken({ organization_id: "org-a" });
+    const verifier = new TokenVerifier({ issuer, resource, key: publicKey });
+    const claims = await verifier.verify(token);
+    expect(claims.organizationId).toBe("org-a");
+    expect(claims.organizationId).not.toBe("org-b");
+  });
 });

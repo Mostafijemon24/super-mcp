@@ -8,3 +8,5 @@ export * from "./pg-store.js";
 export * from "./service.js";
 export * from "./health.js";
 export * from "./hash.js";
+export * from "./worker.js";
+export * from "./worker-config.js";

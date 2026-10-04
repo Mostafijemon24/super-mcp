@@ -69,6 +69,12 @@ export interface AppDeps {
   };
   /** Edge rate limiters for connector endpoints (defaults applied when omitted). */
   readonly connectorRateLimit?: ConnectorRateLimit;
+  /** Real dependency check. Omitted probes stay unavailable. */
+  readonly readiness?: () => Promise<{ readiness: "ready" | "unavailable"; state: string }>;
+}
+
+async function defaultUnavailable(): Promise<{ readiness: "unavailable"; state: "UNAVAILABLE" }> {
+  return { readiness: "unavailable", state: "UNAVAILABLE" };
 }
 
 /** Request augmented with the exact raw body bytes (needed for HMAC verification). */
@@ -148,9 +154,15 @@ export function createApp(deps: AppDeps = {}): Express {
 
   // ── Self-diagnostics (§169) ────────────────────────────────────────────────
   app.get("/health", (_req, res) => res.json({ status: "ok" }));
-  app.get("/ready", (_req, res) =>
-    res.json({ status: "ready", authEnabled: config.auth.enabled }),
-  );
+  app.get("/ready", async (_req, res) => {
+    const report = await (deps.readiness ?? defaultUnavailable)();
+    const ready = report.readiness === "ready";
+    res.status(ready ? 200 : 503).json({
+      status: ready ? "ready" : "unavailable",
+      state: report.state,
+      authEnabled: config.auth.enabled,
+    });
+  });
   app.get("/version", (_req, res) =>
     res.json({ product: "Super MCP", component: "mcp-gateway", version: "0.1.0" }),
   );

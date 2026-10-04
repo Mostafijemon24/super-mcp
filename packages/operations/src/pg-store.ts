@@ -127,6 +127,19 @@ export class PgControlStore {
     return rows.map(fromDb);
   }
 
+  /**
+   * Next tenant that has claimable work. The row's organization is the tenant.
+   * Claim, heartbeat, and completion still run under that tenant's RLS scope.
+   */
+  async discoverOrganization(now: string): Promise<string | undefined> {
+    const rows = await this.db.query<{ organization_id: string | null }>(
+      "SELECT control_next_organization($1::timestamptz) AS organization_id",
+      [now],
+    );
+    const organizationId = rows[0]?.organization_id;
+    return organizationId ?? undefined;
+  }
+
   async claim(input: ClaimInput): Promise<ExecutionRecord | undefined> {
     if (!input.organizationId) throw Errors.validation("tenant context missing");
     const now = new Date(input.now).toISOString();

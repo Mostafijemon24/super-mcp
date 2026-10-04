@@ -47,8 +47,21 @@ describe("createDbPrincipalResolver", () => {
       },
     } as unknown as MembershipRepository;
     const resolve = createDbPrincipalResolver(fakeMemberships);
-    const p = await resolve(claims());
+    const p = await resolve(claims({ raw: { role: "OWNER" } }));
     expect(p).toEqual({ userId: "user_1", organizationId: "org_1", role: "MANAGER" });
+  });
+
+  it("rejects a token whose organization is not the caller's membership", async () => {
+    const fakeMemberships = {
+      async requireContext(_userId: string, organizationId: string) {
+        if (organizationId !== "org-a") throw new Error("not an active member");
+        return { userId: "user_1", organizationId, role: "OPERATOR" };
+      },
+    } as unknown as MembershipRepository;
+    const resolve = createDbPrincipalResolver(fakeMemberships);
+    await expect(resolve(claims({ organizationId: "org-b" }))).rejects.toThrow(/not an active member/);
+    const accepted = await resolve(claims({ organizationId: "org-a" }));
+    expect(accepted.organizationId).toBe("org-a");
   });
 
   it("propagates membership rejection (non-member)", async () => {

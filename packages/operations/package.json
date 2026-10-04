@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
+    "start": "node dist/worker-main.js",
     "clean": "rm -rf dist"
   },
   "dependencies": {

@@ -20,6 +20,12 @@ const baseConfig: GatewayConfig = {
 describe("gateway HTTP surface", () => {
   const app = createApp({ config: baseConfig });
 
+  it("does not report ready until dependencies are checked", async () => {
+    const res = await request(app).get("/ready");
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe("unavailable");
+  });
+
   it("serves health", async () => {
     const res = await request(app).get("/health");
     expect(res.status).toBe(200);
@@ -60,5 +66,32 @@ describe("gateway HTTP surface", () => {
       .send({ jsonrpc: "2.0", method: "tools/list", id: 1 });
     expect(res.status).toBe(401);
     expect(res.headers["www-authenticate"]).toContain("error=");
+  });
+
+  it("rejects a non-bearer scheme and an empty bearer", async () => {
+    const basic = await request(app)
+      .post("/mcp")
+      .set("authorization", "Basic bm90LXRva2Vu")
+      .send({ jsonrpc: "2.0", method: "tools/list", id: 1 });
+    expect(basic.status).toBe(401);
+    expect(basic.body.error_description).toMatch(/Missing bearer token/);
+
+    const empty = await request(app)
+      .post("/mcp")
+      .set("authorization", "Bearer ")
+      .send({ jsonrpc: "2.0", method: "tools/list", id: 1 });
+    expect(empty.status).toBe(401);
+  });
+
+  it("still rejects /mcp when authentication is not configured", async () => {
+    const open = createApp({
+      config: { ...baseConfig, auth: { enabled: false } },
+    });
+    const res = await request(open)
+      .post("/mcp")
+      .set("authorization", "Bearer not-a-real-token")
+      .send({ jsonrpc: "2.0", method: "tools/list", id: 1 });
+    expect(res.status).toBe(401);
+    expect(res.body.error_description).toMatch(/not configured/);
   });
 });

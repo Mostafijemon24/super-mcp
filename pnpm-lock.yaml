@@ -77,6 +77,9 @@ importers:
       '@super-mcp/meta-ads':
         specifier: workspace:*
         version: link:../../packages/meta-ads
+      '@super-mcp/operations':
+        specifier: workspace:*
+        version: link:../../packages/operations
       '@super-mcp/planner':
         specifier: workspace:*
         version: link:../../packages/planner

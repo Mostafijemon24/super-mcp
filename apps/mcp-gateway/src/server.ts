@@ -1,7 +1,11 @@
 import { Logger } from "@super-mcp/core";
+import { Database, MembershipRepository } from "@super-mcp/database";
+import { resolveRuntimeEnvironment } from "@super-mcp/operations";
 import { redact } from "@super-mcp/security";
 import { createApp, type AppDeps } from "./app.js";
 import { loadGatewayConfig } from "./config.js";
+import { createReadinessProbe } from "./readiness.js";
+import { assertGatewayMayListen, attachProcessShutdown } from "./shutdown.js";
 import { createSystemRegistry } from "./mcp-server.js";
 import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
@@ -16,6 +20,7 @@ import { buildMediaVertical, isMediaConfigured } from "./media.js";
 import { buildFederationVertical, isExternalMcpConfigured } from "./federation.js";
 import { buildPlannerVertical, isPlannerConfigured } from "./planner.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
+import { createDbPrincipalResolver } from "./principal.js";
 
 const config = loadGatewayConfig();
 const logger = new Logger({
@@ -223,9 +228,28 @@ if (!productionProvidersConfigured) {
   logger.warn("LIVE PRODUCTION PROVIDER CREDENTIALS NOT CONFIGURED");
 }
 
-const app = createApp(appDeps);
+const environment = resolveRuntimeEnvironment(process.env);
+assertGatewayMayListen(environment, config.auth.enabled);
 
-app.listen(config.port, () => {
+const databaseUrl = process.env.DATABASE_URL?.trim();
+const appDatabase = databaseUrl
+  ? new Database(databaseUrl, { connectionTimeoutMillis: 2_000 })
+  : undefined;
+if (!appDeps.resolvePrincipal && appDatabase) {
+  Object.assign(appDeps, {
+    resolvePrincipal: createDbPrincipalResolver(new MembershipRepository(appDatabase)),
+  });
+}
+const app = createApp({
+  ...appDeps,
+  readiness: createReadinessProbe({
+    authEnabled: config.auth.enabled,
+    ...(process.env.MASTER_ENCRYPTION_KEY ? { encryptionKey: process.env.MASTER_ENCRYPTION_KEY } : {}),
+    ...(appDatabase ? { database: appDatabase } : {}),
+  }),
+});
+
+const server = app.listen(config.port, () => {
   logger.info("Super MCP gateway listening", {
     port: config.port,
     publicBaseUrl: config.publicBaseUrl,
@@ -236,4 +260,8 @@ app.listen(config.port, () => {
       "Authorization server not configured — /mcp will reject all requests with a discovery challenge. Set AUTH_ISSUER, AUTH_JWKS_URI, AUTH_AUTHORIZATION_ENDPOINT, AUTH_TOKEN_ENDPOINT.",
     );
   }
+});
+
+attachProcessShutdown(server, process, (code) => {
+  void appDatabase?.close().finally(() => process.exit(code));
 });

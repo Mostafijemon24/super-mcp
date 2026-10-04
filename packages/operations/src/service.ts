@@ -3,7 +3,7 @@ import { redact, type EncryptedEnvelope, type LocalSecretKeyProvider } from "@su
 import { backoffMs, CircuitBreaker, RateLimiter } from "./rate.js";
 import { auditHash, idempotencyKey, sha256 } from "./hash.js";
 import { assessHealth, type HealthReport } from "./health.js";
-import type { ManualClock } from "./clock.js";
+import type { Clock } from "./clock.js";
 import type { OperationsConfig } from "./config.js";
 import { validateOperationsConfig } from "./config.js";
 import { isActive } from "./state.js";
@@ -83,7 +83,7 @@ export class ControlPlane {
     private readonly world: LiveWorld,
     private readonly effect: ExecutionEffect,
     config: OperationsConfig,
-    private readonly clock: ManualClock,
+    private readonly clock: Clock,
     private readonly keys?: LocalSecretKeyProvider,
   ) {
     this.config = validateOperationsConfig(config);
@@ -102,6 +102,33 @@ export class ControlPlane {
   createSystemWorker(organizationId: string): WorkerIdentity {
     if (!organizationId) throw Errors.validation("tenant context missing");
     return { workerId: `system:${organizationId}`, organizationId, system: true };
+  }
+
+  /**
+   * Record the facts stored on an execution the first time this process sees them.
+   * A later live value is left in place, so capability, plan, and target drift still fail.
+   */
+  adoptSubmittedFacts(row: {
+    planId: string | null;
+    planHash: string | null;
+    capabilityId: string;
+    capabilityHash: string;
+    targetKey: string;
+    targetBinding: string;
+  }): void {
+    if (row.planId && row.planHash && !this.world.planHashes.has(row.planId)) this.world.planHashes.set(row.planId, row.planHash);
+    if (!this.world.capabilityHashes.has(row.capabilityId)) this.world.capabilityHashes.set(row.capabilityId, row.capabilityHash);
+    if (!this.world.targets.has(row.targetKey)) this.world.targets.set(row.targetKey, row.targetBinding);
+  }
+
+  hasActor(actorId: string): boolean {
+    return this.world.permissions.has(actorId);
+  }
+
+  /** Keep an actor's permissions when this process already loaded them. */
+  rememberActor(actorId: string, permissions: ReadonlySet<string>): void {
+    if (!actorId || this.world.permissions.has(actorId)) return;
+    this.world.permissions.set(actorId, new Set(permissions));
   }
 
   async submit(actor: Actor, input: SubmitInput): Promise<ExecutionRecord> {
@@ -132,9 +159,14 @@ export class ControlPlane {
       const connection = this.world.connections.get(input.connectionId);
       if (!connection || connection.state !== "ACTIVE") throw Errors.reauthRequired("Connection is not usable");
     }
-    if (input.planId && input.planHash && !this.world.planHashes.has(input.planId)) this.world.planHashes.set(input.planId, input.planHash);
-    if (!this.world.capabilityHashes.has(input.capabilityId)) this.world.capabilityHashes.set(input.capabilityId, input.capabilityHash);
-    if (!this.world.targets.has(input.targetKey)) this.world.targets.set(input.targetKey, input.targetBinding);
+    this.adoptSubmittedFacts({
+      planId: input.planId ?? null,
+      planHash: input.planHash ?? null,
+      capabilityId: input.capabilityId,
+      capabilityHash: input.capabilityHash,
+      targetKey: input.targetKey,
+      targetBinding: input.targetBinding,
+    });
     const approval = input.approvalId ? this.world.approvals.get(input.approvalId) : undefined;
     const planHash = input.planId ? this.world.planHashes.get(input.planId) ?? null : null;
     const capabilityHash = this.world.capabilityHashes.get(input.capabilityId) ?? input.capabilityHash;
