@@ -1,13 +1,22 @@
 import { CloudFormationClient, DescribeStacksCommand, ListStacksCommand } from "@aws-sdk/client-cloudformation";
 import { CloudWatchClient, GetMetricStatisticsCommand, ListMetricsCommand } from "@aws-sdk/client-cloudwatch";
 import { DescribeInstancesCommand, EC2Client } from "@aws-sdk/client-ec2";
-import { DescribeRepositoriesCommand, ECRClient } from "@aws-sdk/client-ecr";
-import { DescribeClustersCommand, DescribeServicesCommand, ECSClient, ListClustersCommand, ListServicesCommand } from "@aws-sdk/client-ecs";
+import { DescribeImagesCommand, DescribeRepositoriesCommand, ECRClient } from "@aws-sdk/client-ecr";
+import {
+  DescribeClustersCommand,
+  DescribeServicesCommand,
+  DescribeTaskDefinitionCommand,
+  ECSClient,
+  ListClustersCommand,
+  ListServicesCommand,
+  UpdateServiceCommand,
+} from "@aws-sdk/client-ecs";
 import { ListHostedZonesCommand, ListResourceRecordSetsCommand, Route53Client } from "@aws-sdk/client-route-53";
 import { GetBucketLocationCommand, ListBucketsCommand, S3Client } from "@aws-sdk/client-s3";
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { collectPages } from "@super-mcp/cloud";
 import { Errors } from "@super-mcp/core";
+import { ecsTaskDefinitionUpdateInput } from "./ecs-deploy.js";
 import { mapAwsSdkError } from "./errors.js";
 import { parseRoleArn } from "./identity.js";
 import type { AssumeRoleInput, AwsControlPlane, AwsResult } from "./plane.js";
@@ -18,9 +27,13 @@ import type {
   CfStack,
   DnsRecord,
   Ec2Instance,
+  EcrImage,
   EcrRepository,
   EcsCluster,
   EcsService,
+  EcsServiceDetail,
+  EcsTaskDefinition,
+  EcsTaskDefinitionUpdate,
   HostedZone,
   MetricDatapoint,
   MetricQuery,
@@ -417,6 +430,115 @@ class SdkAwsControlPlane implements AwsControlPlane {
       },
       ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}),
     };
+  }
+
+  async describeEcsService(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    cluster: string,
+    service: string,
+  ): Promise<AwsResult<EcsServiceDetail>> {
+    const client = new ECSClient({ region: assertKnownRegion(region), credentials: this.temporary(creds), maxAttempts: 2 });
+    const out = await this.run(() => client.send(new DescribeServicesCommand({ cluster, services: [service] })));
+    const missing = (out.failures ?? []).some((failure) => failure.reason === "MISSING");
+    const found = out.services?.[0];
+    if (missing || !found?.serviceName) throw Errors.notFound("ECS service not found");
+    const breaker = found.deploymentConfiguration?.deploymentCircuitBreaker;
+    return {
+      data: {
+        cluster,
+        service: found.serviceName,
+        ...(found.serviceArn ? { arn: found.serviceArn } : {}),
+        ...(found.desiredCount !== undefined ? { desiredCount: found.desiredCount } : {}),
+        ...(found.runningCount !== undefined ? { runningCount: found.runningCount } : {}),
+        ...(found.pendingCount !== undefined ? { pendingCount: found.pendingCount } : {}),
+        ...(found.status ? { status: found.status } : {}),
+        ...(found.taskDefinition ? { taskDefinition: found.taskDefinition } : {}),
+        ...(found.launchType ? { launchType: found.launchType } : {}),
+        deployments: (found.deployments ?? []).map((deployment) => ({
+          ...(deployment.id ? { id: deployment.id } : {}),
+          ...(deployment.status ? { status: deployment.status } : {}),
+          ...(deployment.rolloutState ? { rolloutState: deployment.rolloutState } : {}),
+          ...(deployment.rolloutStateReason ? { rolloutStateReason: deployment.rolloutStateReason } : {}),
+          ...(deployment.taskDefinition ? { taskDefinition: deployment.taskDefinition } : {}),
+          ...(deployment.desiredCount !== undefined ? { desiredCount: deployment.desiredCount } : {}),
+          ...(deployment.runningCount !== undefined ? { runningCount: deployment.runningCount } : {}),
+          ...(deployment.pendingCount !== undefined ? { pendingCount: deployment.pendingCount } : {}),
+          ...(deployment.failedTasks !== undefined ? { failedTasks: deployment.failedTasks } : {}),
+        })),
+        ...(breaker ? { circuitBreaker: { enable: Boolean(breaker.enable), rollback: Boolean(breaker.rollback) } } : {}),
+      },
+      ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}),
+    };
+  }
+
+  async describeTaskDefinition(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    taskDefinition: string,
+  ): Promise<AwsResult<EcsTaskDefinition>> {
+    const client = new ECSClient({ region: assertKnownRegion(region), credentials: this.temporary(creds), maxAttempts: 2 });
+    const out = await this.run(() => client.send(new DescribeTaskDefinitionCommand({ taskDefinition })));
+    const found = out.taskDefinition;
+    if (!found?.taskDefinitionArn || !found.family) throw Errors.notFound("ECS task definition not found");
+    return {
+      data: {
+        taskDefinitionArn: found.taskDefinitionArn,
+        family: found.family,
+        revision: found.revision ?? 0,
+        status: found.status ?? "",
+        containers: (found.containerDefinitions ?? [])
+          .map((container) => ({ name: container.name ?? "", image: container.image ?? "" }))
+          .filter((container) => container.name),
+      },
+      ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}),
+    };
+  }
+
+  async describeImage(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    repositoryName: string,
+    imageDigest: string,
+  ): Promise<AwsResult<EcrImage>> {
+    const client = new ECRClient({ region: assertKnownRegion(region), credentials: this.temporary(creds), maxAttempts: 2 });
+    const out = await this.run(() =>
+      client.send(new DescribeImagesCommand({ repositoryName, imageIds: [{ imageDigest }] })),
+    );
+    const image = out.imageDetails?.[0];
+    if (!image?.imageDigest) throw Errors.notFound("ECR image not found");
+    return {
+      data: {
+        repositoryName,
+        imageDigest: image.imageDigest,
+        imageTags: image.imageTags ?? [],
+      },
+      ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}),
+    };
+  }
+
+  async updateServiceTaskDefinition(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    input: EcsTaskDefinitionUpdate,
+  ): Promise<AwsResult<{ readonly acknowledged: true }>> {
+    const update = ecsTaskDefinitionUpdateInput(input);
+    const client = new ECSClient({
+      region: assertKnownRegion(region),
+      credentials: this.temporary(creds),
+      maxAttempts: 1,
+      customUserAgent: "super-mcp/phase14",
+    });
+    const out = await this.run(() =>
+      client.send(
+        new UpdateServiceCommand({
+          cluster: update.cluster,
+          service: update.service,
+          taskDefinition: update.taskDefinition,
+        }),
+      ),
+    );
+    return { data: { acknowledged: true }, ...(out.$metadata.requestId ? { requestId: out.$metadata.requestId } : {}) };
   }
 }
 

@@ -21,6 +21,7 @@
     "@super-mcp/aws": "workspace:*",
     "@super-mcp/cloudflare": "workspace:*",
     "@super-mcp/core": "workspace:*",
+    "@super-mcp/deployment": "workspace:*",
     "@super-mcp/connector-protocol": "workspace:*",
     "@super-mcp/database": "workspace:*",
     "@super-mcp/github": "workspace:*",

@@ -126,3 +126,47 @@ export interface MetricQuery {
   readonly endTime: string;
   readonly dimensions?: readonly { readonly name: string; readonly value: string }[];
 }
+
+/** One ECS service deployment. Rollout is read; this phase never edits it. */
+export interface EcsDeployment {
+  readonly id?: string;
+  readonly status?: string;
+  readonly rolloutState?: string;
+  readonly rolloutStateReason?: string;
+  readonly taskDefinition?: string;
+  readonly desiredCount?: number;
+  readonly runningCount?: number;
+  readonly pendingCount?: number;
+  readonly failedTasks?: number;
+}
+
+export interface EcsServiceDetail extends EcsService {
+  readonly deployments: readonly EcsDeployment[];
+  readonly circuitBreaker?: { readonly enable: boolean; readonly rollback: boolean };
+}
+
+export interface EcsContainerDefinition {
+  readonly name: string;
+  readonly image: string;
+}
+
+export interface EcsTaskDefinition {
+  readonly taskDefinitionArn: string;
+  readonly family: string;
+  readonly revision: number;
+  readonly status: string;
+  readonly containers: readonly EcsContainerDefinition[];
+}
+
+export interface EcrImage {
+  readonly repositoryName: string;
+  readonly imageDigest: string;
+  readonly imageTags: readonly string[];
+}
+
+/** The only ECS mutation Phase 14 may send. No other UpdateService fields exist. */
+export interface EcsTaskDefinitionUpdate {
+  readonly cluster: string;
+  readonly service: string;
+  readonly taskDefinition: string;
+}

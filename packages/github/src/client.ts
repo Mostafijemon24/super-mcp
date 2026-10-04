@@ -190,6 +190,15 @@ export class GitHubApiClient {
     return this.getCollection(token, `/repos/${this.seg(owner, "owner")}/${this.seg(repo, "repo")}/branches`, {});
   }
 
+  async getCommit(token: string, owner: string, repo: string, sha: string): Promise<GitHubResult> {
+    if (!/^[0-9a-f]{40}$/u.test(sha)) throw Errors.validation("Commit must be a full 40-character SHA");
+    return this.request({
+      path: `/repos/${this.seg(owner, "owner")}/${this.seg(repo, "repo")}/commits/${sha}`,
+      method: "GET",
+      token,
+    });
+  }
+
   async listCommits(
     token: string,
     owner: string,

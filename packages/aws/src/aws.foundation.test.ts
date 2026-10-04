@@ -8,6 +8,7 @@ import { AwsRoleProvider } from "./provider.js";
 import { resolveRegion, resolveUnique } from "./resolvers.js";
 import { AwsSessionBroker } from "./session.js";
 import type { AwsAccountContext, AwsTemporaryCredentials } from "./types.js";
+import { ecsTaskDefinitionUpdateInput } from "./ecs-deploy.js";
 import { createSdkAwsControlPlane } from "./sdk-plane.js";
 
 const ROLE = "arn:aws:iam::123456789012:role/SuperMcpRead";
@@ -143,5 +144,14 @@ describe("AWS identity and session", () => {
         endpoint: "https://evil.example",
       }),
     ).toThrow(/endpoint cannot be overridden/u);
+  });
+
+  it("builds an ECS update with only the task definition", () => {
+    const input = ecsTaskDefinitionUpdateInput({
+      cluster: "web",
+      service: "api",
+      taskDefinition: "arn:aws:ecs:us-east-1:123456789012:task-definition/api:2",
+    });
+    expect(Object.keys(input).sort()).toEqual(["cluster", "service", "taskDefinition"]);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * A GitHub repository and a cloud resource are not related because their names
- * match. Deployment links must be an explicit, verified binding in a later phase.
- * This function is intentionally constant.
+ * match. Phase 14 deployment links are explicit binding records. This function
+ * stays constant so a similar name is never treated as that link.
  */
 export function namesImplyDeploymentRelationship(_left: string, _right: string): false {
   return false;
@@ -21,6 +21,12 @@ export const FORBIDDEN_CLOUD_TOOL_IDS = [
   "aws.do-everything",
   "cloudflare.do-everything",
   "cloud.do-everything",
+  "aws.request",
+  "ecs.request",
+  "github.request",
+  "deployment.request",
+  "cloud.deploy",
+  "aws.deploy",
 ] as const;
 
 /** Executors the cloud providers must never spawn. */

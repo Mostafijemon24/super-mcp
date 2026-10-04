@@ -7,9 +7,10 @@ import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
 import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
 import { buildMetaAdsVertical, isMetaAdsConfigured } from "./meta-ads.js";
-import { buildGitHubVertical, isGitHubConfigured } from "./github.js";
-import { buildAwsVertical, isAwsConfigured } from "./aws.js";
+import { buildGitHubVertical, isGitHubConfigured, type GitHubVertical } from "./github.js";
+import { buildAwsVertical, isAwsConfigured, type AwsVertical } from "./aws.js";
 import { buildCloudflareVertical, isCloudflareConfigured } from "./cloudflare.js";
+import { buildDeploymentVertical } from "./deployment.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -30,6 +31,8 @@ const seoConfigured = isSeoConfigured();
 const metaConfigured = isMetaAdsConfigured();
 const githubConfigured = isGitHubConfigured();
 const awsConfigured = isAwsConfigured();
+let githubVertical: GitHubVertical | undefined;
+let awsVertical: AwsVertical | undefined;
 const cloudflareConfigured = isCloudflareConfigured();
 
 if (wpConfigured) {
@@ -105,6 +108,7 @@ if (metaConfigured && base) {
 
 if (githubConfigured && base) {
   const gh = buildGitHubVertical({ registry: base.registry, providers: base.providers });
+  githubVertical = gh;
   Object.assign(appDeps, {
     github: {
       service: gh.service,
@@ -121,6 +125,7 @@ if (githubConfigured && base) {
 
 if (awsConfigured && base) {
   const aws = buildAwsVertical({ registry: base.registry, providers: base.providers });
+  awsVertical = aws;
   Object.assign(appDeps, {
     aws: { service: aws.service, connections: aws.connections, resolvePrincipal: base.resolvePrincipal },
   });
@@ -128,6 +133,19 @@ if (awsConfigured && base) {
 } else {
   logger.warn(
     "LIVE AWS CREDENTIALS NOT CONFIGURED — AWS vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, AWS_PLATFORM_ACCESS_KEY_ID, AWS_PLATFORM_SECRET_ACCESS_KEY to enable.",
+  );
+}
+
+if (githubVertical && awsVertical && base) {
+  buildDeploymentVertical({
+    registry: base.registry,
+    github: githubVertical.service,
+    aws: awsVertical.service,
+  });
+  logger.info("ECS deployment execution enabled (explicit GitHub binding to one ECS service)");
+} else {
+  logger.warn(
+    "ECS deployment execution NOT enabled. Live GitHub and AWS credentials are both required. No deployment was simulated.",
   );
 }
 

@@ -11,3 +11,4 @@ export * from "./provider.js";
 export * from "./service.js";
 export * from "./tools.js";
 export * from "./sdk-plane.js";
+export * from "./ecs-deploy.js";

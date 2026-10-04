@@ -56,6 +56,9 @@ importers:
       '@super-mcp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@super-mcp/deployment':
+        specifier: workspace:*
+        version: link:../../packages/deployment
       '@super-mcp/github':
         specifier: workspace:*
         version: link:../../packages/github
@@ -243,6 +246,37 @@ importers:
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
+
+  packages/deployment:
+    dependencies:
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/aws':
+        specifier: workspace:*
+        version: link:../aws
+      '@super-mcp/cloud':
+        specifier: workspace:*
+        version: link:../cloud
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@super-mcp/github':
+        specifier: workspace:*
+        version: link:../github
+      '@super-mcp/registry':
+        specifier: workspace:*
+        version: link:../registry
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@super-mcp/connections':
+        specifier: workspace:*
+        version: link:../connections
 
   packages/github:
     dependencies:

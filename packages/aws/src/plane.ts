@@ -7,6 +7,10 @@ import type {
   EcrRepository,
   EcsCluster,
   EcsService,
+  EcsServiceDetail,
+  EcsTaskDefinition,
+  EcsTaskDefinitionUpdate,
+  EcrImage,
   HostedZone,
   MetricDatapoint,
   MetricQuery,
@@ -47,4 +51,17 @@ export interface AwsControlPlane {
   listDnsRecords(creds: AwsTemporaryCredentials, partition: string, zoneId: string): Promise<AwsResult<DnsRecord[]>>;
   listStacks(creds: AwsTemporaryCredentials, region: string): Promise<AwsResult<CfStack[]>>;
   getStack(creds: AwsTemporaryCredentials, region: string, stackName: string): Promise<AwsResult<CfStack>>;
+  /** Exact service read used to verify a deployment. Not an arbitrary ECS query. */
+  describeEcsService(creds: AwsTemporaryCredentials, region: string, cluster: string, service: string): Promise<AwsResult<EcsServiceDetail>>;
+  describeTaskDefinition(creds: AwsTemporaryCredentials, region: string, taskDefinition: string): Promise<AwsResult<EcsTaskDefinition>>;
+  describeImage(creds: AwsTemporaryCredentials, region: string, repositoryName: string, imageDigest: string): Promise<AwsResult<EcrImage>>;
+  /**
+   * Change the service task definition and nothing else.
+   * maxAttempts is 1. The returned metadata is not a success verdict.
+   */
+  updateServiceTaskDefinition(
+    creds: AwsTemporaryCredentials,
+    region: string,
+    input: EcsTaskDefinitionUpdate,
+  ): Promise<AwsResult<{ readonly acknowledged: true }>>;
 }

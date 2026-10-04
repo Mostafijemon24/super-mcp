@@ -27,7 +27,16 @@ export function mapAwsSdkError(err: unknown): AppError {
   ) {
     return Errors.scopeRequired([], "AWS denied this operation");
   }
-  if (status === 404 || name === "NotFoundException" || name === "NoSuchBucket" || name === "NoSuchEntity") {
+  if (
+    status === 404 ||
+    name === "NotFoundException" ||
+    name === "NoSuchBucket" ||
+    name === "NoSuchEntity" ||
+    name === "ServiceNotFoundException" ||
+    name === "ClusterNotFoundException" ||
+    name === "TaskDefinitionNotFoundException" ||
+    name === "ImageNotFoundException"
+  ) {
     return Errors.notFound("AWS resource not found");
   }
   if (status === 429 || name === "TooManyRequestsException" || name === "RequestLimitExceeded" || /Throttl/u.test(name)) {

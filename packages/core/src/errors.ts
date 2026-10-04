@@ -17,6 +17,7 @@ export type ErrorCode =
   | "REQUIRES_INPUT"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "BLOCKED"
   | "VALIDATION"
   | "RATE_LIMITED"
   | "TIMEOUT"
@@ -82,6 +83,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case "NOT_FOUND":
       return 404;
     case "CONFLICT":
+    case "BLOCKED":
       return 409;
     case "VALIDATION":
       return 422;
@@ -143,6 +145,10 @@ export const Errors = {
     new AppError("RATE_LIMITED", message, options),
   notFound: (message = "Not found", options?: AppErrorOptions) =>
     new AppError("NOT_FOUND", message, options),
+  conflict: (message: string, details?: Record<string, unknown>) =>
+    new AppError("CONFLICT", message, { details }),
+  blocked: (message: string, details?: Record<string, unknown>) =>
+    new AppError("BLOCKED", message, { details }),
   validation: (message: string, details?: Record<string, unknown>) =>
     new AppError("VALIDATION", message, { details }),
   providerUnavailable: (message: string, options?: AppErrorOptions) =>

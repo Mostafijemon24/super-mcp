@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AuthorizationService, type Principal } from "@super-mcp/authorization";
 import { FORBIDDEN_CLOUD_TOOL_IDS } from "@super-mcp/cloud";
-import { ConnectionStatus } from "@super-mcp/core";
+import { ConnectionStatus, Errors } from "@super-mcp/core";
 import {
   ConnectionManager,
   InMemoryConnectionStore,
@@ -99,6 +99,18 @@ class FakeAws implements AwsControlPlane {
   async getStack() {
     this.getStackCalls += 1;
     return { data: { stackName: "web", stackId: `arn:aws:cloudformation:us-east-1:${ACCOUNT}:stack/web/1`, status: "CREATE_COMPLETE", outputs: [{ key: "Url" }] } };
+  }
+  async describeEcsService() {
+    throw Errors.capabilityNotSupported("not used by read tools");
+  }
+  async describeTaskDefinition() {
+    throw Errors.capabilityNotSupported("not used by read tools");
+  }
+  async describeImage() {
+    throw Errors.capabilityNotSupported("not used by read tools");
+  }
+  async updateServiceTaskDefinition() {
+    throw Errors.capabilityNotSupported("not used by read tools");
   }
 }
 

@@ -462,6 +462,19 @@ export class GitHubService {
     return res.data.map(normalizeCommit);
   }
 
+  /** Exact commit. Branch names and short SHAs are rejected before any request. */
+  async getCommit(principal: Principal, target: ResolvedConnection, repoRef: string, sha: string): Promise<GitHubCommit> {
+    this.assertScope(target, GH_SCOPES.CONTENTS_READ);
+    if (!/^[0-9a-f]{40}$/u.test(sha)) {
+      throw Errors.validation("Commit must be a full 40-character lowercase SHA");
+    }
+    const repo = await this.resolveRepo(principal, target, repoRef);
+    const res = await this.deps.client.getCommit(target.token, repo.owner, repo.name, sha);
+    const commit = normalizeCommit(res.data as Record<string, unknown>);
+    if (commit.sha !== sha) throw Errors.conflict("GitHub returned a different commit than requested");
+    return commit;
+  }
+
   async listIssues(
     principal: Principal,
     target: ResolvedConnection,

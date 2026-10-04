@@ -123,6 +123,13 @@ export const PERMISSIONS = [
   "cloudflare.ssl.read",
   "cloudflare.health.read",
   "cloudflare.connect",
+  // Verified ECS deployment (Phase 14). There is no deployment.admin.
+  // execute is withheld from OPERATOR, DEVELOPER, and VIEWER.
+  "deployment.binding.read",
+  "deployment.binding.create",
+  "deployment.binding.update",
+  "deployment.plan",
+  "deployment.execute",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -205,6 +212,7 @@ const READ_ONLY: readonly Permission[] = [
     "cloudflare.r2.read",
     "cloudflare.ssl.read",
     "cloudflare.health.read",
+    "deployment.binding.read",
   ] as const,
 ];
 
@@ -334,6 +342,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "aws.connect",
     ...CLOUDFLARE_READS,
     "cloudflare.connect",
+    "deployment.binding.read",
+    "deployment.binding.create",
+    "deployment.binding.update",
+    "deployment.plan",
+    "deployment.execute",
   ],
   OPERATOR: [
     "organization.read",
@@ -357,6 +370,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "github.files.write",
     ...AWS_READS,
     ...CLOUDFLARE_READS,
+    "deployment.binding.read",
+    "deployment.plan",
   ],
   DEVELOPER: [
     "organization.read",
@@ -384,6 +399,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "aws.connect",
     ...CLOUDFLARE_READS,
     "cloudflare.connect",
+    "deployment.binding.read",
+    "deployment.plan",
   ],
   VIEWER: READ_ONLY,
 };

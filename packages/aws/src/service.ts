@@ -13,9 +13,12 @@ import type {
   AwsTemporaryCredentials,
   CfStack,
   Ec2Instance,
+  EcrImage,
   EcrRepository,
   EcsCluster,
   EcsService,
+  EcsServiceDetail,
+  EcsTaskDefinition,
   HostedZone,
   MetricQuery,
   S3Bucket,
@@ -43,9 +46,10 @@ interface Opened {
 }
 
 /**
- * Read-only AWS orchestration. Every call resolves tenant → connection →
- * approved account → approved role → region before STS. Temporary credentials
- * stay in the session broker.
+ * AWS orchestration. Reads resolve tenant → connection → approved account →
+ * approved role → region before STS. The only mutation is
+ * `updateBoundTaskDefinition`, which sends cluster, service, and task definition.
+ * Temporary credentials stay in the session broker.
  */
 export class AwsService {
   private readonly authz: AuthorizationService;
@@ -354,6 +358,60 @@ export class AwsService {
       ...(identity.requestId ? { requestId: identity.requestId } : {}),
       consistency: CLOUD_CONSISTENCY.OBSERVED,
     };
+  }
+
+  async describeBoundService(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string; cluster: string; service: string },
+  ): Promise<EcsServiceDetail> {
+    const opened = await this.bound(principal, bound);
+    return (await this.deps.plane.describeEcsService(opened.creds, opened.region!, bound.cluster, bound.service)).data;
+  }
+
+  async describeTaskDefinition(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string },
+    taskDefinition: string,
+  ): Promise<EcsTaskDefinition> {
+    const opened = await this.bound(principal, bound);
+    return (await this.deps.plane.describeTaskDefinition(opened.creds, opened.region!, taskDefinition)).data;
+  }
+
+  async describeImage(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string },
+    repositoryName: string,
+    imageDigest: string,
+  ): Promise<EcrImage> {
+    const opened = await this.bound(principal, bound, AWS_SCOPES.ECR_READ);
+    return (await this.deps.plane.describeImage(opened.creds, opened.region!, repositoryName, imageDigest)).data;
+  }
+
+  /** ECS UpdateService restricted to the task definition. Not retried. */
+  async updateBoundTaskDefinition(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string; cluster: string; service: string; taskDefinition: string },
+  ): Promise<{ requestId?: string }> {
+    const opened = await this.bound(principal, bound);
+    const result = await this.deps.plane.updateServiceTaskDefinition(opened.creds, opened.region!, {
+      cluster: bound.cluster,
+      service: bound.service,
+      taskDefinition: bound.taskDefinition,
+    });
+    return { ...(result.requestId ? { requestId: result.requestId } : {}) };
+  }
+
+  private async bound(
+    principal: Principal,
+    bound: { connectionId: string; accountId: string; region: string },
+    scope: AwsScope = AWS_SCOPES.ECS_READ,
+  ): Promise<Opened> {
+    return this.open(
+      principal,
+      { connectionId: bound.connectionId, accountId: bound.accountId, region: bound.region },
+      scope,
+      { region: true },
+    );
   }
 
   private async signal(
