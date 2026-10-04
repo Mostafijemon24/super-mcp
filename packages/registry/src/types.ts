@@ -52,8 +52,22 @@ export interface ExecutionContext {
   readonly requestId: string;
   readonly executionId: string;
   readonly taskId?: string;
-  /** Set when a prior approval step granted permission for a high-risk op. */
-  readonly approval?: { readonly approved: boolean; readonly approvedBy?: string };
+  /**
+   * Set when a prior approval step granted a high-risk operation.
+   * Binding fields pin the grant to one connection, target, and execution mode.
+   */
+  readonly approval?: {
+    readonly approved: boolean;
+    readonly approvedBy?: string;
+    readonly approvalId?: string;
+    readonly connectionId?: string;
+    readonly operation?: string;
+    readonly executionMode?: string;
+    readonly target?: string;
+    readonly currentVersion?: string;
+    readonly targetVersion?: string;
+    readonly origin?: string;
+  };
   /** Opaque provider context resolved by the executor (e.g. access token). */
   readonly providerContext?: Record<string, unknown>;
 }

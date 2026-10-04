@@ -20,9 +20,12 @@ import {
   type Auditor,
   type ConnectionChecker,
 } from "@super-mcp/registry";
+import { BrowserService, PlaywrightBrowserRuntime } from "@super-mcp/browser";
 import {
+  WordPressBrowserOperations,
   WordPressConnectorClient,
   WordPressService,
+  createWordPressBrowserTools,
   createWordPressTools,
   wordpressProvider,
 } from "@super-mcp/wordpress";
@@ -122,6 +125,14 @@ export function buildWordPressGateway(baseRegistry: ToolRegistry): WordPressGate
   // Register provider + tools on top of the existing (system) registry.
   const registry = baseRegistry;
   for (const def of createWordPressTools(service)) registry.registerTool(def);
+  const origins = env.optional("BROWSER_ALLOWED_ORIGINS");
+  const browser = new BrowserService({ runtime: new PlaywrightBrowserRuntime() });
+  const browserOps = new WordPressBrowserOperations({
+    wordpress: service,
+    browser,
+    ...(origins ? { globalOrigins: origins.split(",").map((origin) => origin.trim()).filter(Boolean) } : {}),
+  });
+  for (const def of createWordPressBrowserTools(browserOps)) registry.registerTool(def);
   const providers = new ProviderRegistry();
   providers.register(wordpressProvider);
 
@@ -140,6 +151,7 @@ export function buildWordPressGateway(baseRegistry: ToolRegistry): WordPressGate
     service,
     resolvePrincipal: createDbPrincipalResolver(memberships),
     async close() {
+      await browser.shutdown();
       await Promise.all([appDb.close(), ownerDb.close()]);
     },
   };

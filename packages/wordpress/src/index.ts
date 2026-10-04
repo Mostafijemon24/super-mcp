@@ -5,3 +5,7 @@ export * from "./connector-client.js";
 export * from "./service.js";
 export * from "./provider.js";
 export * from "./tools.js";
+export * from "./browser/resolver.js";
+export * from "./browser/admin.js";
+export * from "./browser/service.js";
+export * from "./browser/tools.js";

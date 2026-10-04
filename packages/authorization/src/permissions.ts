@@ -28,6 +28,12 @@ export const PERMISSIONS = [
   "wordpress.diagnose",
   "wordpress.repair",
   "wordpress.connect",
+  // WordPress browser fallback (§17). Reads observe admin pages. Mutations are
+  // specific; there is no wordpress.browser.admin grant.
+  "wordpress.browser.read",
+  "wordpress.browser.mutate",
+  "wordpress.browser.plugin.update",
+  "wordpress.browser.theme.update",
   // Google Ads vertical (Phase 9, §35). Read permissions are non-mutating;
   // `*.write` gate state-changing mutations; `campaign.plan` gates (read-only)
   // planning; `connect` gates OAuth connection provisioning. There is NO single
@@ -167,6 +173,7 @@ const READ_ONLY: readonly Permission[] = [
   "task.read",
   "audit.read",
   "wordpress.read",
+  "wordpress.browser.read",
   "googleads.account.read",
   "googleads.campaign.read",
   "googleads.adgroup.read",
@@ -331,6 +338,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "wordpress.diagnose",
     "wordpress.repair",
     "wordpress.connect",
+    "wordpress.browser.read",
+    "wordpress.browser.mutate",
+    "wordpress.browser.plugin.update",
+    "wordpress.browser.theme.update",
     ...GOOGLEADS_READS,
     "googleads.campaign.plan",
     "googleads.campaign.write",
@@ -382,6 +393,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "task.execute",
     "wordpress.read",
     "wordpress.diagnose",
+    "wordpress.browser.read",
     ...GOOGLEADS_READS,
     "googleads.campaign.plan",
     ...SEO_READS,
@@ -415,6 +427,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "task.execute",
     "wordpress.read",
     "wordpress.diagnose",
+    "wordpress.browser.read",
     ...GOOGLEADS_READS,
     ...SEO_READS,
     ...METAADS_READS,

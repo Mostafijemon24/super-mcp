@@ -34,6 +34,8 @@ export interface FakeElement {
     readonly popup?: string;
     readonly formMethod?: string;
     readonly download?: DownloadPayload;
+    /** Replace the current document text. Tests use this to show the page after an admin action. */
+    readonly text?: string;
   };
   filled?: string;
   selected?: string;
@@ -42,7 +44,7 @@ export interface FakeElement {
 
 export interface FakeDocument {
   readonly title: string;
-  readonly text: string;
+  text: string;
   readonly status?: number;
   readonly frames?: readonly string[];
   readonly elements?: readonly FakeElement[];
@@ -310,6 +312,12 @@ class FakePage implements RuntimePage {
     if (element.challenge) return { changed: false, challenge: element.challenge };
     const click = element.click;
     if (!click) return { changed: false };
+    if (click.text !== undefined) {
+      this.currentText = click.text;
+      const doc = this.context.runtime.world.pages.get(this.currentUrl);
+      if (doc) doc.text = click.text;
+      return { changed: true, valueChanged: true };
+    }
     if (click.download) {
       if (!this.context.acceptDownloads) return { changed: true, download: click.download, formMethod: click.formMethod };
       return { changed: true, download: click.download, formMethod: click.formMethod };

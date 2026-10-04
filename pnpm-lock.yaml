@@ -409,6 +409,9 @@ importers:
       '@super-mcp/authorization':
         specifier: workspace:*
         version: link:../authorization
+      '@super-mcp/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@super-mcp/connections':
         specifier: workspace:*
         version: link:../connections

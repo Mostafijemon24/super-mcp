@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@super-mcp/authorization": "workspace:*",
+    "@super-mcp/browser": "workspace:*",
     "@super-mcp/connections": "workspace:*",
     "@super-mcp/connector-protocol": "workspace:*",
     "@super-mcp/core": "workspace:*",

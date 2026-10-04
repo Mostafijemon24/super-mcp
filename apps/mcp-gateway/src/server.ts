@@ -48,7 +48,11 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured) {
+} else {
+  logger.warn("LIVE WORDPRESS CREDENTIALS NOT CONFIGURED — WordPress vertical NOT enabled.");
+}
+
+if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured)) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
