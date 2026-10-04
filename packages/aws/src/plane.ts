@@ -1,0 +1,50 @@
+import type {
+  AwsCallerIdentity,
+  AwsTemporaryCredentials,
+  CfStack,
+  DnsRecord,
+  Ec2Instance,
+  EcrRepository,
+  EcsCluster,
+  EcsService,
+  HostedZone,
+  MetricDatapoint,
+  MetricQuery,
+  MetricSeries,
+  S3Bucket,
+} from "./types.js";
+
+export interface AssumeRoleInput {
+  readonly roleArn: string;
+  /** Omitted only for the confused-deputy probe. Production reads always send it. */
+  readonly externalId?: string;
+  readonly sessionName: string;
+  readonly durationSeconds: number;
+}
+
+export interface AwsResult<T> {
+  readonly data: T;
+  readonly requestId?: string;
+}
+
+/**
+ * Typed AWS control plane. There is no `request(url)` method.
+ * Production uses the AWS SDK against fixed service endpoints.
+ * Tests supply a fake. Tool input cannot select an endpoint.
+ */
+export interface AwsControlPlane {
+  assumeRole(input: AssumeRoleInput): Promise<AwsTemporaryCredentials>;
+  getCallerIdentity(creds: AwsTemporaryCredentials, partition: string): Promise<AwsResult<AwsCallerIdentity>>;
+  listEc2Instances(creds: AwsTemporaryCredentials, region: string): Promise<AwsResult<Ec2Instance[]>>;
+  listEcsClusters(creds: AwsTemporaryCredentials, region: string): Promise<AwsResult<EcsCluster[]>>;
+  listEcsServices(creds: AwsTemporaryCredentials, region: string, cluster: string): Promise<AwsResult<EcsService[]>>;
+  listEcrRepositories(creds: AwsTemporaryCredentials, region: string): Promise<AwsResult<EcrRepository[]>>;
+  listS3Buckets(creds: AwsTemporaryCredentials, partition: string): Promise<AwsResult<S3Bucket[]>>;
+  getS3BucketRegion(creds: AwsTemporaryCredentials, partition: string, bucket: string): Promise<AwsResult<string>>;
+  listMetrics(creds: AwsTemporaryCredentials, region: string, namespace: string): Promise<AwsResult<MetricSeries[]>>;
+  getMetric(creds: AwsTemporaryCredentials, region: string, query: MetricQuery): Promise<AwsResult<MetricDatapoint[]>>;
+  listHostedZones(creds: AwsTemporaryCredentials, partition: string): Promise<AwsResult<HostedZone[]>>;
+  listDnsRecords(creds: AwsTemporaryCredentials, partition: string, zoneId: string): Promise<AwsResult<DnsRecord[]>>;
+  listStacks(creds: AwsTemporaryCredentials, region: string): Promise<AwsResult<CfStack[]>>;
+  getStack(creds: AwsTemporaryCredentials, region: string, stackName: string): Promise<AwsResult<CfStack>>;
+}

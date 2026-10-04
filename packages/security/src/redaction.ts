@@ -31,6 +31,14 @@ const DEFAULT_SENSITIVE_KEYS = [
   "code_verifier",
   "pairingtoken",
   "pairing_token",
+  "sessiontoken",
+  "session_token",
+  "secretaccesskey",
+  "secret_access_key",
+  "accesskeyid",
+  "access_key_id",
+  "externalid",
+  "external_id",
 ];
 
 const REDACTED = "[REDACTED]";
@@ -41,6 +49,9 @@ const VALUE_PATTERNS: RegExp[] = [
   /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/, // JWT
   /^(sk|pk|rk)-[A-Za-z0-9]{16,}$/, // common provider key prefixes
   /^gh[pousr]_[A-Za-z0-9]{20,}$/, // GitHub tokens
+  /^AKIA[0-9A-Z]{16}$/, // AWS long-lived access key id
+  /^ASIA[0-9A-Z]{16}$/, // AWS temporary access key id
+  /^cfat_[A-Za-z0-9_-]{10,}$/, // Cloudflare account API token
 ];
 
 export interface RedactorOptions {

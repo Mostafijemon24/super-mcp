@@ -67,6 +67,19 @@ describe("redaction", () => {
     expect((out.nested as Record<string, unknown>).access_token).toBe("[REDACTED]");
   });
 
+  it("redacts AWS and Cloudflare credential shapes", () => {
+    const out = redact({
+      note: "ASIA0123456789ABCDEF",
+      cf: "cfat_0123456789abcdefTOKEN",
+      sessionToken: "session-secret",
+      plain: "us-east-1",
+    }) as Record<string, unknown>;
+    expect(out.note).toBe("[REDACTED]");
+    expect(out.cf).toBe("[REDACTED]");
+    expect(out.sessionToken).toBe("[REDACTED]");
+    expect(out.plain).toBe("us-east-1");
+  });
+
   it("redacts token-shaped values under neutral keys", () => {
     const jwt = "eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl";
     const out = redact({ note: jwt, plain: "just text" }) as Record<string, unknown>;

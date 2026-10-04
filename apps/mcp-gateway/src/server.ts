@@ -8,6 +8,8 @@ import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
 import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
 import { buildMetaAdsVertical, isMetaAdsConfigured } from "./meta-ads.js";
 import { buildGitHubVertical, isGitHubConfigured } from "./github.js";
+import { buildAwsVertical, isAwsConfigured } from "./aws.js";
+import { buildCloudflareVertical, isCloudflareConfigured } from "./cloudflare.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -27,6 +29,8 @@ const gaConfigured = isGoogleAdsConfigured();
 const seoConfigured = isSeoConfigured();
 const metaConfigured = isMetaAdsConfigured();
 const githubConfigured = isGitHubConfigured();
+const awsConfigured = isAwsConfigured();
+const cloudflareConfigured = isCloudflareConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -39,7 +43,7 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured) {
+} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -112,6 +116,30 @@ if (githubConfigured && base) {
 } else {
   logger.warn(
     "LIVE GITHUB CREDENTIALS NOT CONFIGURED — GitHub vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_SLUG to enable.",
+  );
+}
+
+if (awsConfigured && base) {
+  const aws = buildAwsVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, {
+    aws: { service: aws.service, connections: aws.connections, resolvePrincipal: base.resolvePrincipal },
+  });
+  logger.info("AWS vertical enabled (STS AssumeRole provider + read-only tools + connection endpoints)");
+} else {
+  logger.warn(
+    "LIVE AWS CREDENTIALS NOT CONFIGURED — AWS vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, AWS_PLATFORM_ACCESS_KEY_ID, AWS_PLATFORM_SECRET_ACCESS_KEY to enable.",
+  );
+}
+
+if (cloudflareConfigured && base) {
+  const cf = buildCloudflareVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, {
+    cloudflare: { service: cf.service, connections: cf.connections, resolvePrincipal: base.resolvePrincipal },
+  });
+  logger.info("Cloudflare vertical enabled (API token provider + read-only tools + connection endpoints)");
+} else {
+  logger.warn(
+    "LIVE CLOUDFLARE CREDENTIALS NOT CONFIGURED — Cloudflare vertical NOT enabled. Set DATABASE_URL and MASTER_ENCRYPTION_KEY to enable. Tenant API tokens are stored in the vault at connect time.",
   );
 }
 

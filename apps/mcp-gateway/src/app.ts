@@ -12,6 +12,8 @@ import type { ConnectionManager } from "@super-mcp/connections";
 import type { GoogleAdsService } from "@super-mcp/google-ads";
 import type { MetaAdsService } from "@super-mcp/meta-ads";
 import type { GitHubService } from "@super-mcp/github";
+import type { AwsService } from "@super-mcp/aws";
+import type { CloudflareService } from "@super-mcp/cloudflare";
 import { SEARCH_CONSOLE_OAUTH_SCOPE, type SeoService } from "@super-mcp/seo";
 import type { Principal } from "@super-mcp/authorization";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
@@ -50,6 +52,18 @@ export interface AppDeps {
   /** When set, mounts the GitHub App installation connection endpoints (Phase 12). */
   readonly github?: {
     readonly service: GitHubService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
+  /** When set, mounts AWS role-assumption connection endpoints (Phase 13). */
+  readonly aws?: {
+    readonly service: AwsService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
+  /** When set, mounts Cloudflare API-token connection endpoints (Phase 13). */
+  readonly cloudflare?: {
+    readonly service: CloudflareService;
     readonly connections: ConnectionManager;
     readonly resolvePrincipal: PrincipalResolver;
   };
@@ -573,6 +587,145 @@ export function createApp(deps: AppDeps = {}): Express {
       if (!principal) return;
       try {
         await gh.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
+
+  if (deps.aws) {
+    const aws = deps.aws;
+    const awsPrincipal = async (req: AuthedRequest, res: Response): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await aws.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+    app.post("/connections/aws/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await awsPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json(await aws.connections.beginConnection({ providerId: "aws", organizationId: principal.organizationId, userId: principal.userId }));
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.get("/connections/aws/callback", (_req: Request, res: Response) => {
+      res.status(400).json({ code: "VALIDATION", message: "submit roleArn with POST /connections/aws/complete" });
+    });
+    app.post("/connections/aws/complete", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await awsPrincipal(req, res);
+      if (!principal) return;
+      const body = (req.body ?? {}) as { state?: unknown; roleArn?: unknown; regions?: unknown; services?: unknown };
+      if (typeof body.state !== "string" || typeof body.roleArn !== "string") {
+        res.status(400).json({ code: "VALIDATION", message: "state and roleArn are required" });
+        return;
+      }
+      const code = JSON.stringify({
+        roleArn: body.roleArn,
+        ...(Array.isArray(body.regions) ? { regions: body.regions } : {}),
+        ...(Array.isArray(body.services) ? { services: body.services } : {}),
+      });
+      try {
+        const connection = await aws.connections.completeConnection({ state: body.state, code });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.get("/connections/aws", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await awsPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await aws.service.listConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.post("/connections/aws/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await awsPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await aws.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
+
+  if (deps.cloudflare) {
+    const cf = deps.cloudflare;
+    const cfPrincipal = async (req: AuthedRequest, res: Response): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await cf.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+    app.post("/connections/cloudflare/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await cfPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json(await cf.connections.beginConnection({ providerId: "cloudflare", organizationId: principal.organizationId, userId: principal.userId }));
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.get("/connections/cloudflare/callback", (_req: Request, res: Response) => {
+      res.status(400).json({ code: "VALIDATION", message: "submit the API token with POST /connections/cloudflare/complete" });
+    });
+    app.post("/connections/cloudflare/complete", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await cfPrincipal(req, res);
+      if (!principal) return;
+      const body = (req.body ?? {}) as { state?: unknown; token?: unknown };
+      if (typeof body.state !== "string" || typeof body.token !== "string") {
+        res.status(400).json({ code: "VALIDATION", message: "state and token are required" });
+        return;
+      }
+      try {
+        const connection = await cf.connections.completeConnection({ state: body.state, code: body.token });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.get("/connections/cloudflare", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await cfPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await cf.service.listConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+    app.post("/connections/cloudflare/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await cfPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await cf.connections.disconnect(String(req.params.id), principal.organizationId);
         res.json({ disconnected: true });
       } catch (e) {
         const err = toAppError(e);

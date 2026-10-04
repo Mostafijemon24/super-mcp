@@ -100,6 +100,29 @@ export const PERMISSIONS = [
   "github.files.read",
   "github.files.write",
   "github.connect",
+  // Cloud & DevOps foundation (Phase 13). Read permissions only — this phase
+  // does not mutate infrastructure. There is NO `cloud.admin`, `aws.admin`, or
+  // `cloudflare.admin`. `connect` gates connection provisioning.
+  "aws.connection.read",
+  "aws.accounts.read",
+  "aws.ec2.read",
+  "aws.ecs.read",
+  "aws.ecr.read",
+  "aws.s3.read",
+  "aws.cloudwatch.read",
+  "aws.route53.read",
+  "aws.cloudformation.read",
+  "aws.health.read",
+  "aws.connect",
+  "cloudflare.connection.read",
+  "cloudflare.accounts.read",
+  "cloudflare.zones.read",
+  "cloudflare.dns.read",
+  "cloudflare.workers.read",
+  "cloudflare.r2.read",
+  "cloudflare.ssl.read",
+  "cloudflare.health.read",
+  "cloudflare.connect",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -163,6 +186,26 @@ const READ_ONLY: readonly Permission[] = [
   "github.deployments.read",
   "github.releases.read",
   "github.files.read",
+  ...[
+    "aws.connection.read",
+    "aws.accounts.read",
+    "aws.ec2.read",
+    "aws.ecs.read",
+    "aws.ecr.read",
+    "aws.s3.read",
+    "aws.cloudwatch.read",
+    "aws.route53.read",
+    "aws.cloudformation.read",
+    "aws.health.read",
+    "cloudflare.connection.read",
+    "cloudflare.accounts.read",
+    "cloudflare.zones.read",
+    "cloudflare.dns.read",
+    "cloudflare.workers.read",
+    "cloudflare.r2.read",
+    "cloudflare.ssl.read",
+    "cloudflare.health.read",
+  ] as const,
 ];
 
 /** All Google Ads read permissions (reused across several roles). */
@@ -199,6 +242,32 @@ const METAADS_READS: readonly Permission[] = [
   "metaads.adset.read",
   "metaads.ad.read",
   "metaads.insights.read",
+];
+
+/** All AWS read permissions (Phase 13 — no write permissions exist yet). */
+const AWS_READS: readonly Permission[] = [
+  "aws.connection.read",
+  "aws.accounts.read",
+  "aws.ec2.read",
+  "aws.ecs.read",
+  "aws.ecr.read",
+  "aws.s3.read",
+  "aws.cloudwatch.read",
+  "aws.route53.read",
+  "aws.cloudformation.read",
+  "aws.health.read",
+];
+
+/** All Cloudflare read permissions (Phase 13 — no write permissions exist yet). */
+const CLOUDFLARE_READS: readonly Permission[] = [
+  "cloudflare.connection.read",
+  "cloudflare.accounts.read",
+  "cloudflare.zones.read",
+  "cloudflare.dns.read",
+  "cloudflare.workers.read",
+  "cloudflare.r2.read",
+  "cloudflare.ssl.read",
+  "cloudflare.health.read",
 ];
 
 /** All GitHub read permissions (reused across several roles). */
@@ -261,6 +330,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "github.actions.rerun",
     "github.files.write",
     "github.connect",
+    ...AWS_READS,
+    "aws.connect",
+    ...CLOUDFLARE_READS,
+    "cloudflare.connect",
   ],
   OPERATOR: [
     "organization.read",
@@ -282,6 +355,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "github.issues.write",
     "github.pull_requests.write",
     "github.files.write",
+    ...AWS_READS,
+    ...CLOUDFLARE_READS,
   ],
   DEVELOPER: [
     "organization.read",
@@ -305,6 +380,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "github.actions.rerun",
     "github.files.write",
     "github.connect",
+    ...AWS_READS,
+    "aws.connect",
+    ...CLOUDFLARE_READS,
+    "cloudflare.connect",
   ],
   VIEWER: READ_ONLY,
 };
