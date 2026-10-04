@@ -61,6 +61,19 @@ export type ErrorCode =
   | "MEDIA_TRANSFORM_LIMIT_EXCEEDED"
   | "MEDIA_SSRF_BLOCKED"
   | "MEDIA_RECONCILIATION_REQUIRED"
+  | "PLAN_INVALID"
+  | "PLAN_CYCLE_DETECTED"
+  | "PLAN_STALE"
+  | "PLAN_EXPIRED"
+  | "CAPABILITY_UNAVAILABLE"
+  | "CAPABILITY_STALE"
+  | "TARGET_AMBIGUOUS"
+  | "REPLAN_REQUIRED"
+  | "POLICY_BLOCKED"
+  | "PLAN_EXECUTION_FAILED"
+  | "PLAN_TOO_COMPLEX"
+  | "PLANNER_LOOP_DETECTED"
+  | "PLANNER_UNAVAILABLE"
   | "INTERNAL";
 
 export interface AppErrorOptions {
@@ -182,6 +195,24 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 500;
     case "MEDIA_RECONCILIATION_REQUIRED":
       return 409;
+    case "PLAN_INVALID":
+    case "PLAN_CYCLE_DETECTED":
+    case "PLAN_TOO_COMPLEX":
+    case "TARGET_AMBIGUOUS":
+      return 422;
+    case "PLAN_STALE":
+    case "PLAN_EXPIRED":
+    case "CAPABILITY_STALE":
+    case "REPLAN_REQUIRED":
+    case "PLANNER_LOOP_DETECTED":
+      return 409;
+    case "CAPABILITY_UNAVAILABLE":
+    case "PLANNER_UNAVAILABLE":
+      return 503;
+    case "POLICY_BLOCKED":
+      return 403;
+    case "PLAN_EXECUTION_FAILED":
+      return 500;
   }
 }
 
@@ -298,6 +329,32 @@ export const Errors = {
     new AppError("MEDIA_SSRF_BLOCKED", message, { details }),
   mediaReconciliationRequired: (message = "Media provider state requires reconciliation", details?: Record<string, unknown>) =>
     new AppError("MEDIA_RECONCILIATION_REQUIRED", message, { details }),
+  planInvalid: (message: string, details?: Record<string, unknown>) =>
+    new AppError("PLAN_INVALID", message, { details }),
+  planCycleDetected: (message = "Plan dependencies contain a cycle", details?: Record<string, unknown>) =>
+    new AppError("PLAN_CYCLE_DETECTED", message, { details }),
+  planStale: (message = "Plan must be revalidated", details?: Record<string, unknown>) =>
+    new AppError("PLAN_STALE", message, { details }),
+  planExpired: (message = "Plan has expired", details?: Record<string, unknown>) =>
+    new AppError("PLAN_EXPIRED", message, { details }),
+  capabilityUnavailable: (message: string, details?: Record<string, unknown>) =>
+    new AppError("CAPABILITY_UNAVAILABLE", message, { details }),
+  capabilityStale: (message = "Capability changed since the plan was approved", details?: Record<string, unknown>) =>
+    new AppError("CAPABILITY_STALE", message, { details }),
+  targetAmbiguous: (message: string, details?: Record<string, unknown>) =>
+    new AppError("TARGET_AMBIGUOUS", message, { details }),
+  replanRequired: (message: string, details?: Record<string, unknown>) =>
+    new AppError("REPLAN_REQUIRED", message, { details }),
+  policyBlocked: (message: string, details?: Record<string, unknown>) =>
+    new AppError("POLICY_BLOCKED", message, { details }),
+  planExecutionFailed: (message: string, details?: Record<string, unknown>) =>
+    new AppError("PLAN_EXECUTION_FAILED", message, { details }),
+  planTooComplex: (message: string, details?: Record<string, unknown>) =>
+    new AppError("PLAN_TOO_COMPLEX", message, { details }),
+  plannerLoopDetected: (message = "Planner repeated the same plan", details?: Record<string, unknown>) =>
+    new AppError("PLANNER_LOOP_DETECTED", message, { details }),
+  plannerUnavailable: (message = "Planner model is not available", details?: Record<string, unknown>) =>
+    new AppError("PLANNER_UNAVAILABLE", message, { details }),
   internal: (message = "Internal error", options?: AppErrorOptions) =>
     new AppError("INTERNAL", message, options),
 } as const;

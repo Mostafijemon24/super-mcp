@@ -14,6 +14,7 @@ import { buildDeploymentVertical } from "./deployment.js";
 import { buildBrowserVertical, isBrowserConfigured } from "./browser.js";
 import { buildMediaVertical, isMediaConfigured } from "./media.js";
 import { buildFederationVertical, isExternalMcpConfigured } from "./federation.js";
+import { buildPlannerVertical, isPlannerConfigured } from "./planner.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -40,6 +41,7 @@ const cloudflareConfigured = isCloudflareConfigured();
 const browserConfigured = isBrowserConfigured();
 const mediaConfigured = isMediaConfigured();
 const federationConfigured = isExternalMcpConfigured();
+const plannerConfigured = isPlannerConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -56,7 +58,7 @@ if (wpConfigured) {
   logger.warn("LIVE WORDPRESS CREDENTIALS NOT CONFIGURED — WordPress vertical NOT enabled.");
 }
 
-if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured || mediaConfigured || federationConfigured)) {
+if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured || mediaConfigured || federationConfigured || plannerConfigured)) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -183,6 +185,14 @@ if (federationConfigured && base) {
   logger.info("External MCP federation enabled (management tools only; no server is contacted at startup)");
 } else {
   logger.warn("LIVE EXTERNAL MCP SERVER NOT CONFIGURED");
+}
+
+if (plannerConfigured && base) {
+  const planner = buildPlannerVertical({ registry: base.registry, providers: base.providers, executor: base.executor });
+  Object.assign(appDeps, { planner: { service: planner.service } });
+  logger.info("Planner enabled (deterministic plans only; no model call and no execution at startup)");
+} else {
+  logger.warn("LIVE PLANNER MODEL/PROVIDER CREDENTIALS NOT CONFIGURED");
 }
 
 if (cloudflareConfigured && base) {

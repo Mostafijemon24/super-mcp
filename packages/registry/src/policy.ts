@@ -139,3 +139,32 @@ export function assessFederation(input: FederationPolicyInput): FederationPolicy
   }
   return { decision: "ALLOW" };
 }
+
+export const PLANNER_POLICY_VERSION = "planner-policy-1";
+
+export interface PlanPolicyInput {
+  readonly highestRisk: "READ" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | "BLOCKED";
+  readonly mutation: boolean;
+  readonly estimatedCostMinor: number | null;
+  readonly maxCostMinor?: number;
+  readonly requireKnownCost: boolean;
+  readonly blocked: boolean;
+}
+
+export type PlanPolicyDecision =
+  | { readonly decision: "ALLOW" }
+  | { readonly decision: "APPROVAL"; readonly reason: string }
+  | { readonly decision: "BLOCK"; readonly reason: string };
+
+/** Plan-level policy. A model proposal cannot change this decision. */
+export function assessPlan(input: PlanPolicyInput): PlanPolicyDecision {
+  if (input.blocked || input.highestRisk === "BLOCKED") return { decision: "BLOCK", reason: "blocked_capability" };
+  if (input.requireKnownCost && input.estimatedCostMinor === null) return { decision: "BLOCK", reason: "unknown_cost" };
+  if (input.maxCostMinor !== undefined && input.estimatedCostMinor !== null && input.estimatedCostMinor > input.maxCostMinor) {
+    return { decision: "BLOCK", reason: "cost_limit" };
+  }
+  if (input.mutation || input.highestRisk === "HIGH" || input.highestRisk === "CRITICAL" || input.highestRisk === "MEDIUM") {
+    return { decision: "APPROVAL", reason: "mutation_or_risk" };
+  }
+  return { decision: "ALLOW" };
+}

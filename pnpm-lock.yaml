@@ -77,6 +77,9 @@ importers:
       '@super-mcp/meta-ads':
         specifier: workspace:*
         version: link:../../packages/meta-ads
+      '@super-mcp/planner':
+        specifier: workspace:*
+        version: link:../../packages/planner
       '@super-mcp/registry':
         specifier: workspace:*
         version: link:../../packages/registry
@@ -415,6 +418,24 @@ importers:
       '@super-mcp/security':
         specifier: workspace:*
         version: link:../security
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+
+  packages/planner:
+    dependencies:
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@super-mcp/registry':
+        specifier: workspace:*
+        version: link:../registry
       zod:
         specifier: ^3.24.1
         version: 3.25.76
