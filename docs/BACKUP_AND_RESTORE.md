@@ -21,7 +21,7 @@ The database test also deletes and reinserts a control-plane row on Postgres, th
 
 ## RPO
 
-The recovery point is the snapshot. Production RPO is the age of the latest snapshot an operator has verified. Phase 22 does not ship continuous WAL archiving, so RPO is not a sub-minute database figure.
+The recovery point is the snapshot. Production RPO is the age of the latest snapshot an operator has verified. Logical snapshots are not WAL archiving and are not point-in-time recovery. A go-live that needs a tighter RPO has to provision managed Postgres backup with WAL or PITR first. That backup is not configured in this repository.
 
 ## RTO
 

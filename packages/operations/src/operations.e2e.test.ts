@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EnvelopeCipher } from "@super-mcp/security";
 import { LocalSecretKeyProvider } from "@super-mcp/security";
-import { DEFAULT_OPERATIONS_CONFIG } from "./config.js";
+import { assertDeployedEnvironment, DEFAULT_OPERATIONS_CONFIG, resolveRuntimeEnvironment } from "./config.js";
 import { ManualClock } from "./clock.js";
 import { ControlPlane, correlation, InjectedCrash } from "./service.js";
 import { CLAIM_SQL, MemoryControlStore } from "./store.js";
@@ -467,6 +467,15 @@ describe("Phase 22 durable control plane", () => {
     const down = ctx.plane.health({ database: false, queue: true, secretProvider: true, optionalProvidersMissing: false });
     expect(down.readiness).toBe("unavailable");
     expect(down.state).toBe("UNAVAILABLE");
+  });
+
+  it("names staging and production only through SUPER_MCP_ENVIRONMENT", () => {
+    expect(resolveRuntimeEnvironment({})).toBe("development");
+    expect(resolveRuntimeEnvironment({ SUPER_MCP_ENVIRONMENT: "production" })).toBe("production");
+    expect(resolveRuntimeEnvironment({ SUPER_MCP_ENVIRONMENT: "staging" })).toBe("staging");
+    expect(() => resolveRuntimeEnvironment({ SUPER_MCP_ENVIRONMENT: "api.example.com" })).toThrow(/SUPER_MCP_ENVIRONMENT/);
+    expect(assertDeployedEnvironment({ SUPER_MCP_ENVIRONMENT: "production" })).toBe("production");
+    expect(() => assertDeployedEnvironment({})).toThrow(/deployed process/);
   });
 
   it("rejects unsafe configuration and security-disabling flags", () => {

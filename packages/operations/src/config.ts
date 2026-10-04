@@ -76,6 +76,32 @@ export function assertSecurityFlags(flags: Readonly<Record<string, unknown>>): v
   }
 }
 
+const RUNTIME_ENVIRONMENTS = ["development", "test", "staging", "production"] as const;
+
+/**
+ * The only environment input. `NODE_ENV` and the request hostname are not read.
+ * An unset value stays `development`, which cannot pass a deployed-environment check.
+ */
+export function resolveRuntimeEnvironment(source: {
+  readonly SUPER_MCP_ENVIRONMENT?: string;
+}): EnvironmentName {
+  const raw = source.SUPER_MCP_ENVIRONMENT;
+  if (raw === undefined || raw === "") return "development";
+  if ((RUNTIME_ENVIRONMENTS as readonly string[]).includes(raw)) return raw as EnvironmentName;
+  throw Errors.validation("SUPER_MCP_ENVIRONMENT must be development, test, staging, or production");
+}
+
+/** Staging and production processes must name the environment. Hostname cannot satisfy this. */
+export function assertDeployedEnvironment(source: {
+  readonly SUPER_MCP_ENVIRONMENT?: string;
+}): "staging" | "production" {
+  const environment = resolveRuntimeEnvironment(source);
+  if (environment !== "staging" && environment !== "production") {
+    throw Errors.validation("A deployed process must set SUPER_MCP_ENVIRONMENT to staging or production");
+  }
+  return environment;
+}
+
 export function validateOperationsConfig(config: OperationsConfig): OperationsConfig {
   assertSecurityFlags(config.flags ?? {});
   if (config.heartbeatMs >= config.leaseMs) {

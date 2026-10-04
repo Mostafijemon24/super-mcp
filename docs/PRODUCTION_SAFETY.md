@@ -1,6 +1,6 @@
 # Production safety
 
-Production is an explicit config value. Staging is a different value. A production mutation requires an approval id, a target binding other than `latest`, `first`, or `current`, and the same resource environment as the process.
+Production is the explicit value of `SUPER_MCP_ENVIRONMENT`. Staging is a different value. `NODE_ENV` and the hostname do not select it. An unset variable stays `development`, and `assertDeployedEnvironment` rejects that for a deployed process. A production mutation requires an approval id, a target binding other than `latest`, `first`, or `current`, and the same resource environment as the process.
 
 Before the effect, the worker rechecks actor permission, policy denial, approval hash and expiry, plan hash, capability hash, target binding, and connection state. Quota is checked again. High-risk work without approval fails closed.
 
