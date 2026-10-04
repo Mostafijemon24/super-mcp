@@ -13,6 +13,7 @@ import { buildCloudflareVertical, isCloudflareConfigured } from "./cloudflare.js
 import { buildDeploymentVertical } from "./deployment.js";
 import { buildBrowserVertical, isBrowserConfigured } from "./browser.js";
 import { buildMediaVertical, isMediaConfigured } from "./media.js";
+import { buildFederationVertical, isExternalMcpConfigured } from "./federation.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -38,6 +39,7 @@ let awsVertical: AwsVertical | undefined;
 const cloudflareConfigured = isCloudflareConfigured();
 const browserConfigured = isBrowserConfigured();
 const mediaConfigured = isMediaConfigured();
+const federationConfigured = isExternalMcpConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -54,7 +56,7 @@ if (wpConfigured) {
   logger.warn("LIVE WORDPRESS CREDENTIALS NOT CONFIGURED — WordPress vertical NOT enabled.");
 }
 
-if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured || mediaConfigured)) {
+if (!wpConfigured && (gaConfigured || seoConfigured || metaConfigured || githubConfigured || awsConfigured || cloudflareConfigured || browserConfigured || mediaConfigured || federationConfigured)) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -173,6 +175,14 @@ if (mediaConfigured && base) {
   logger.info("Media vertical enabled (typed image provider; no image is generated at startup)");
 } else {
   logger.warn("LIVE MEDIA PROVIDER CREDENTIALS NOT CONFIGURED");
+}
+
+if (federationConfigured && base) {
+  const federation = buildFederationVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, { federation: { service: federation.service } });
+  logger.info("External MCP federation enabled (management tools only; no server is contacted at startup)");
+} else {
+  logger.warn("LIVE EXTERNAL MCP SERVER NOT CONFIGURED");
 }
 
 if (cloudflareConfigured && base) {

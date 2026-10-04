@@ -111,3 +111,31 @@ export function assessMediaSpend(input: MediaSpendInput): MediaSpendDecision {
   }
   return { decision: "ALLOW" };
 }
+
+export const FEDERATION_POLICY_VERSION = "federation-policy-1";
+
+export interface FederationPolicyInput {
+  readonly risk: "LOW" | "MEDIUM" | "HIGH" | "BLOCKED" | "REVIEW_REQUIRED";
+  readonly enabled: boolean;
+  readonly mutation: boolean;
+  readonly trust: "UNTRUSTED" | "REVIEWED" | "TRUSTED";
+}
+
+export type FederationPolicyDecision =
+  | { readonly decision: "ALLOW" }
+  | { readonly decision: "APPROVAL"; readonly reason: string }
+  | { readonly decision: "BLOCK"; readonly reason: string }
+  | { readonly decision: "REVIEW"; readonly reason: string };
+
+/**
+ * External MCP policy. Trust never grants execution. Blocked tools stay blocked.
+ * Mutations and high-risk tools still need approval.
+ */
+export function assessFederation(input: FederationPolicyInput): FederationPolicyDecision {
+  if (input.risk === "BLOCKED") return { decision: "BLOCK", reason: "blocked_tool" };
+  if (!input.enabled || input.risk === "REVIEW_REQUIRED") return { decision: "REVIEW", reason: "not_enabled" };
+  if (input.mutation || input.risk === "HIGH" || input.risk === "MEDIUM") {
+    return { decision: "APPROVAL", reason: "mutation_or_risk" };
+  }
+  return { decision: "ALLOW" };
+}

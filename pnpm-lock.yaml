@@ -62,6 +62,9 @@ importers:
       '@super-mcp/deployment':
         specifier: workspace:*
         version: link:../../packages/deployment
+      '@super-mcp/federation':
+        specifier: workspace:*
+        version: link:../../packages/federation
       '@super-mcp/github':
         specifier: workspace:*
         version: link:../../packages/github
@@ -304,6 +307,30 @@ importers:
       '@super-mcp/connections':
         specifier: workspace:*
         version: link:../connections
+
+  packages/federation:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.0
+        version: 1.32.0(supports-color@7.2.0)(zod@3.25.76)
+      '@super-mcp/authorization':
+        specifier: workspace:*
+        version: link:../authorization
+      '@super-mcp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@super-mcp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@super-mcp/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@super-mcp/security':
+        specifier: workspace:*
+        version: link:../security
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
 
   packages/github:
     dependencies:
