@@ -21,6 +21,7 @@
     "@super-mcp/core": "workspace:*",
     "@super-mcp/connector-protocol": "workspace:*",
     "@super-mcp/database": "workspace:*",
+    "@super-mcp/github": "workspace:*",
     "@super-mcp/google-ads": "workspace:*",
     "@super-mcp/meta-ads": "workspace:*",
     "@super-mcp/registry": "workspace:*",

@@ -7,6 +7,7 @@ import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
 import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
 import { buildMetaAdsVertical, isMetaAdsConfigured } from "./meta-ads.js";
+import { buildGitHubVertical, isGitHubConfigured } from "./github.js";
 import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
@@ -25,6 +26,7 @@ const wpConfigured = isWordPressConfigured();
 const gaConfigured = isGoogleAdsConfigured();
 const seoConfigured = isSeoConfigured();
 const metaConfigured = isMetaAdsConfigured();
+const githubConfigured = isGitHubConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -37,7 +39,7 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured || seoConfigured || metaConfigured) {
+} else if (gaConfigured || seoConfigured || metaConfigured || githubConfigured) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -94,6 +96,22 @@ if (metaConfigured && base) {
 } else {
   logger.warn(
     "LIVE META ADS CREDENTIALS NOT CONFIGURED — Meta Ads vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, META_APP_ID, META_APP_SECRET to enable.",
+  );
+}
+
+if (githubConfigured && base) {
+  const gh = buildGitHubVertical({ registry: base.registry, providers: base.providers });
+  Object.assign(appDeps, {
+    github: {
+      service: gh.service,
+      connections: gh.connections,
+      resolvePrincipal: base.resolvePrincipal,
+    },
+  });
+  logger.info("GitHub vertical enabled (App installation provider + tools + connection endpoints)");
+} else {
+  logger.warn(
+    "LIVE GITHUB CREDENTIALS NOT CONFIGURED — GitHub vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_SLUG to enable.",
   );
 }
 

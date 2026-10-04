@@ -11,6 +11,7 @@ import type { WordPressService } from "@super-mcp/wordpress";
 import type { ConnectionManager } from "@super-mcp/connections";
 import type { GoogleAdsService } from "@super-mcp/google-ads";
 import type { MetaAdsService } from "@super-mcp/meta-ads";
+import type { GitHubService } from "@super-mcp/github";
 import { SEARCH_CONSOLE_OAUTH_SCOPE, type SeoService } from "@super-mcp/seo";
 import type { Principal } from "@super-mcp/authorization";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
@@ -43,6 +44,12 @@ export interface AppDeps {
   /** When set, mounts the Meta Ads OAuth connection endpoints (Phase 11). */
   readonly metaAds?: {
     readonly service: MetaAdsService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
+  /** When set, mounts the GitHub App installation connection endpoints (Phase 12). */
+  readonly github?: {
+    readonly service: GitHubService;
     readonly connections: ConnectionManager;
     readonly resolvePrincipal: PrincipalResolver;
   };
@@ -486,6 +493,86 @@ export function createApp(deps: AppDeps = {}): Express {
       if (!principal) return;
       try {
         await meta.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
+
+  // ── GitHub App installation connection endpoints (Phase 12, §4) ─────────────
+  // Minimal connect/callback/list/disconnect surface. Reuses the SAME OAuth
+  // ConnectionManager subsystem (different provider id + GitHub App token model) —
+  // no second GitHub auth system (§4). The callback carries `installation_id`
+  // (not a `code`) per GitHub's App installation flow. Tokens/keys are never logged.
+  if (deps.github) {
+    const gh = deps.github;
+    const ghPrincipal = async (req: AuthedRequest, res: Response): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await gh.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+
+    app.post("/connections/github/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await ghPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json(
+          await gh.connections.beginConnection({
+            providerId: "github",
+            organizationId: principal.organizationId,
+            userId: principal.userId,
+          }),
+        );
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/github/callback", async (req: Request, res: Response) => {
+      // GitHub's App installation flow returns `installation_id` (+ setup_action),
+      // not an OAuth `code`. The single-use `state` binds it to the pending request.
+      const installationId = typeof req.query.installation_id === "string" ? req.query.installation_id : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      if (!installationId || !state) {
+        res.status(400).json({ code: "VALIDATION", message: "missing installation_id or state" });
+        return;
+      }
+      try {
+        const connection = await gh.connections.completeConnection({ state, code: installationId });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/github", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await ghPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await gh.service.listConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/github/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await ghPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await gh.connections.disconnect(String(req.params.id), principal.organizationId);
         res.json({ disconnected: true });
       } catch (e) {
         const err = toAppError(e);

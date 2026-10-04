@@ -75,6 +75,31 @@ export const PERMISSIONS = [
   "metaads.adset.write",
   "metaads.budget.write",
   "metaads.connect",
+  // GitHub & Developer Operations vertical (Phase 12, §35). Read permissions are
+  // non-mutating; `*.write` gate state-changing mutations; `pull_requests.merge`
+  // and `actions.rerun` gate the highest-risk developer operations; `connect`
+  // gates GitHub App installation provisioning. There is NO single `github.admin`
+  // — least privilege by resource + verb.
+  "github.connection.read",
+  "github.accounts.read",
+  "github.organizations.read",
+  "github.repositories.read",
+  "github.repository.read",
+  "github.branches.read",
+  "github.commits.read",
+  "github.issues.read",
+  "github.issues.write",
+  "github.pull_requests.read",
+  "github.pull_requests.write",
+  "github.pull_requests.merge",
+  "github.checks.read",
+  "github.actions.read",
+  "github.actions.rerun",
+  "github.deployments.read",
+  "github.releases.read",
+  "github.files.read",
+  "github.files.write",
+  "github.connect",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -124,6 +149,20 @@ const READ_ONLY: readonly Permission[] = [
   "metaads.adset.read",
   "metaads.ad.read",
   "metaads.insights.read",
+  "github.connection.read",
+  "github.accounts.read",
+  "github.organizations.read",
+  "github.repositories.read",
+  "github.repository.read",
+  "github.branches.read",
+  "github.commits.read",
+  "github.issues.read",
+  "github.pull_requests.read",
+  "github.checks.read",
+  "github.actions.read",
+  "github.deployments.read",
+  "github.releases.read",
+  "github.files.read",
 ];
 
 /** All Google Ads read permissions (reused across several roles). */
@@ -162,6 +201,24 @@ const METAADS_READS: readonly Permission[] = [
   "metaads.insights.read",
 ];
 
+/** All GitHub read permissions (reused across several roles). */
+const GITHUB_READS: readonly Permission[] = [
+  "github.connection.read",
+  "github.accounts.read",
+  "github.organizations.read",
+  "github.repositories.read",
+  "github.repository.read",
+  "github.branches.read",
+  "github.commits.read",
+  "github.issues.read",
+  "github.pull_requests.read",
+  "github.checks.read",
+  "github.actions.read",
+  "github.deployments.read",
+  "github.releases.read",
+  "github.files.read",
+];
+
 /** Explicit, auditable role → permission matrix. No scattered role checks (§16). */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   OWNER: ALL,
@@ -197,6 +254,13 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "metaads.adset.write",
     "metaads.budget.write",
     "metaads.connect",
+    ...GITHUB_READS,
+    "github.issues.write",
+    "github.pull_requests.write",
+    "github.pull_requests.merge",
+    "github.actions.rerun",
+    "github.files.write",
+    "github.connect",
   ],
   OPERATOR: [
     "organization.read",
@@ -214,6 +278,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "seo.action.plan",
     ...METAADS_READS,
     "metaads.campaign.plan",
+    ...GITHUB_READS,
+    "github.issues.write",
+    "github.pull_requests.write",
+    "github.files.write",
   ],
   DEVELOPER: [
     "organization.read",
@@ -230,6 +298,13 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     ...GOOGLEADS_READS,
     ...SEO_READS,
     ...METAADS_READS,
+    ...GITHUB_READS,
+    "github.issues.write",
+    "github.pull_requests.write",
+    "github.pull_requests.merge",
+    "github.actions.rerun",
+    "github.files.write",
+    "github.connect",
   ],
   VIEWER: READ_ONLY,
 };
