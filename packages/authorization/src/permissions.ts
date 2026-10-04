@@ -42,6 +42,24 @@ export const PERMISSIONS = [
   "googleads.campaign.write",
   "googleads.budget.write",
   "googleads.connect",
+  // SEO Intelligence vertical (Phase 10, §37). All read/analysis permissions are
+  // non-mutating; `seo.action.plan` gates (read-only) action planning;
+  // `seo.connect` gates connecting external SEO data sources (Search Console).
+  // There is NO single `seo.admin` — least privilege by capability.
+  "seo.website.read",
+  "seo.audit.read",
+  "seo.page.read",
+  "seo.technical.read",
+  "seo.meta.read",
+  "seo.indexation.read",
+  "seo.sitemap.read",
+  "seo.robots.read",
+  "seo.structured_data.read",
+  "seo.internal_links.read",
+  "seo.performance.read",
+  "seo.search_console.read",
+  "seo.action.plan",
+  "seo.connect",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -73,6 +91,18 @@ const READ_ONLY: readonly Permission[] = [
   "googleads.keyword.read",
   "googleads.budget.read",
   "googleads.reporting.read",
+  "seo.website.read",
+  "seo.audit.read",
+  "seo.page.read",
+  "seo.technical.read",
+  "seo.meta.read",
+  "seo.indexation.read",
+  "seo.sitemap.read",
+  "seo.robots.read",
+  "seo.structured_data.read",
+  "seo.internal_links.read",
+  "seo.performance.read",
+  "seo.search_console.read",
 ];
 
 /** All Google Ads read permissions (reused across several roles). */
@@ -83,6 +113,22 @@ const GOOGLEADS_READS: readonly Permission[] = [
   "googleads.keyword.read",
   "googleads.budget.read",
   "googleads.reporting.read",
+];
+
+/** All SEO read/analysis permissions (reused across several roles). */
+const SEO_READS: readonly Permission[] = [
+  "seo.website.read",
+  "seo.audit.read",
+  "seo.page.read",
+  "seo.technical.read",
+  "seo.meta.read",
+  "seo.indexation.read",
+  "seo.sitemap.read",
+  "seo.robots.read",
+  "seo.structured_data.read",
+  "seo.internal_links.read",
+  "seo.performance.read",
+  "seo.search_console.read",
 ];
 
 /** Explicit, auditable role → permission matrix. No scattered role checks (§16). */
@@ -111,6 +157,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "googleads.campaign.write",
     "googleads.budget.write",
     "googleads.connect",
+    ...SEO_READS,
+    "seo.action.plan",
+    "seo.connect",
   ],
   OPERATOR: [
     "organization.read",
@@ -124,6 +173,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "wordpress.diagnose",
     ...GOOGLEADS_READS,
     "googleads.campaign.plan",
+    ...SEO_READS,
+    "seo.action.plan",
   ],
   DEVELOPER: [
     "organization.read",
@@ -138,6 +189,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "wordpress.read",
     "wordpress.diagnose",
     ...GOOGLEADS_READS,
+    ...SEO_READS,
   ],
   VIEWER: READ_ONLY,
 };

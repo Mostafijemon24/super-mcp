@@ -10,6 +10,7 @@ import { ProviderRegistry, ToolExecutor, type ToolRegistry } from "@super-mcp/re
 import type { WordPressService } from "@super-mcp/wordpress";
 import type { ConnectionManager } from "@super-mcp/connections";
 import type { GoogleAdsService } from "@super-mcp/google-ads";
+import { SEARCH_CONSOLE_OAUTH_SCOPE, type SeoService } from "@super-mcp/seo";
 import type { Principal } from "@super-mcp/authorization";
 import { loadGatewayConfig, type GatewayConfig } from "./config.js";
 import { createAuthMiddleware, type AuthedRequest } from "./auth-middleware.js";
@@ -29,6 +30,12 @@ export interface AppDeps {
   /** When set, mounts the Google Ads OAuth connection endpoints (Phase 9). */
   readonly googleAds?: {
     readonly service: GoogleAdsService;
+    readonly connections: ConnectionManager;
+    readonly resolvePrincipal: PrincipalResolver;
+  };
+  /** When set, mounts the Search Console OAuth connection endpoints (Phase 10). */
+  readonly searchConsole?: {
+    readonly service: SeoService;
     readonly connections: ConnectionManager;
     readonly resolvePrincipal: PrincipalResolver;
   };
@@ -284,6 +291,100 @@ export function createApp(deps: AppDeps = {}): Express {
       if (!principal) return;
       try {
         await ga.connections.disconnect(String(req.params.id), principal.organizationId);
+        res.json({ disconnected: true });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+  }
+
+  // ── Search Console OAuth connection endpoints (Phase 10, §23) ──────────────
+  // Minimal connect/list/select/disconnect surface. Reuses the SAME OAuth
+  // ConnectionManager subsystem as Google Ads (different provider id + scope) —
+  // no second Google auth system (§46). Tokens/codes are never logged.
+  if (deps.searchConsole) {
+    const sc = deps.searchConsole;
+    const scPrincipal = async (req: AuthedRequest, res: Response): Promise<Principal | undefined> => {
+      if (!req.claims) {
+        res.status(401).json({ error: "invalid_token" });
+        return undefined;
+      }
+      try {
+        return await sc.resolvePrincipal(req.claims);
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status === 401 ? 401 : 403).json(err.toJSON());
+        return undefined;
+      }
+    };
+
+    app.post("/connections/google-search-console/begin", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await scPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json(
+          await sc.connections.beginConnection({
+            providerId: "google-search-console",
+            organizationId: principal.organizationId,
+            userId: principal.userId,
+            scopes: [SEARCH_CONSOLE_OAUTH_SCOPE],
+          }),
+        );
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/google-search-console/callback", async (req: Request, res: Response) => {
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      if (!code || !state) {
+        res.status(400).json({ code: "VALIDATION", message: "missing code or state" });
+        return;
+      }
+      try {
+        const connection = await sc.connections.completeConnection({ state, code });
+        res.json({ connectionId: connection.id, status: connection.status });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.get("/connections/google-search-console", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await scPrincipal(req, res);
+      if (!principal) return;
+      try {
+        res.json({ connections: await sc.service.listScConnections(principal) });
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/google-search-console/:id/select", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await scPrincipal(req, res);
+      if (!principal) return;
+      const body = (req.body ?? {}) as { propertyUrl?: unknown };
+      if (typeof body.propertyUrl !== "string") {
+        res.status(400).json({ code: "VALIDATION", message: "propertyUrl required" });
+        return;
+      }
+      try {
+        res.json(await sc.service.selectProperty(principal, String(req.params.id), body.propertyUrl));
+      } catch (e) {
+        const err = toAppError(e);
+        res.status(err.status).json(err.toJSON());
+      }
+    });
+
+    app.post("/connections/google-search-console/:id/disconnect", authMiddleware, async (req: AuthedRequest, res: Response) => {
+      const principal = await scPrincipal(req, res);
+      if (!principal) return;
+      try {
+        await sc.connections.disconnect(String(req.params.id), principal.organizationId);
         res.json({ disconnected: true });
       } catch (e) {
         const err = toAppError(e);

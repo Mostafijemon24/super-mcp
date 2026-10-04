@@ -6,6 +6,7 @@ import { createSystemRegistry } from "./mcp-server.js";
 import { buildWordPressGateway, isWordPressConfigured } from "./wordpress.js";
 import { buildBaseGateway, type BaseGateway } from "./base-gateway.js";
 import { buildGoogleAdsVertical, isGoogleAdsConfigured } from "./google-ads.js";
+import { buildSeoVertical, isSeoConfigured } from "./seo.js";
 
 const config = loadGatewayConfig();
 const logger = new Logger({
@@ -21,6 +22,7 @@ const appDeps: AppDeps = { config, logger };
 let base: BaseGateway | undefined;
 const wpConfigured = isWordPressConfigured();
 const gaConfigured = isGoogleAdsConfigured();
+const seoConfigured = isSeoConfigured();
 
 if (wpConfigured) {
   const wp = buildWordPressGateway(registry);
@@ -33,7 +35,7 @@ if (wpConfigured) {
     wordpress: { service: wp.service },
   });
   logger.info("WordPress vertical enabled (provider + tools + connector endpoints)");
-} else if (gaConfigured) {
+} else if (gaConfigured || seoConfigured) {
   base = buildBaseGateway(registry);
   Object.assign(appDeps, {
     registry: base.registry,
@@ -56,6 +58,24 @@ if (gaConfigured && base) {
 } else {
   logger.warn(
     "LIVE GOOGLE ADS CREDENTIALS NOT CONFIGURED — Google Ads vertical NOT enabled. Set DATABASE_URL, MASTER_ENCRYPTION_KEY, GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_OAUTH_CLIENT_ID to enable.",
+  );
+}
+
+if (seoConfigured && base) {
+  const seo = buildSeoVertical({ registry: base.registry, providers: base.providers });
+  if (seo.connections) {
+    Object.assign(appDeps, {
+      searchConsole: {
+        service: seo.service,
+        connections: seo.connections,
+        resolvePrincipal: base.resolvePrincipal,
+      },
+    });
+  }
+  logger.info("SEO vertical enabled (website provider + tools; Search Console/PageSpeed when configured)");
+} else {
+  logger.warn(
+    "SEO vertical NOT enabled — set DATABASE_URL to enable. Search Console needs GOOGLE_OAUTH_CLIENT_ID + MASTER_ENCRYPTION_KEY; PageSpeed needs PAGESPEED_API_KEY (else 'LIVE SEARCH CONSOLE CREDENTIALS NOT CONFIGURED').",
   );
 }
 
